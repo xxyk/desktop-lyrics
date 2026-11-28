@@ -1,4 +1,4 @@
-package com.tcrrry.desktoplyrics
+package com.xyzxyz.desktoplyrics
 
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
@@ -79,6 +79,8 @@ class LyricsOverlayService : Service() {
     private var overlayRoot: FrameLayout? = null
     private var overlayContent: FrameLayout? = null
     private var chromeBar: LinearLayout? = null
+    private var compactLeftHost: FrameLayout? = null
+    private var compactRightHost: FrameLayout? = null
     private var dragTouchArea: View? = null
     private var rotateButton: TextView? = null
     private var scaleButton: TextView? = null
@@ -90,30 +92,64 @@ class LyricsOverlayService : Service() {
     private var overlayWebHost: ViewGroup? = null
     private var singleTap: Runnable? = null
     private var compact = false
-    private val hideCompactControls = Runnable {
-        if (compact) chromeBar?.animate()?.alpha(0f)?.setDuration(350)?.withEndAction {
-            if (compact && chromeBar?.alpha == 0f) chromeBar?.visibility = View.INVISIBLE
-        }?.start()
+    private val hideOverlayControls = Runnable {
+        activeControlViews().forEach { host ->
+            host.animate().alpha(0f).setDuration(280).withEndAction {
+                if (host.alpha == 0f) host.visibility = View.INVISIBLE
+            }.start()
+        }
     }
 
-    private fun revealCompactControls(scheduleHide: Boolean = true) {
-        mainHandler.removeCallbacks(hideCompactControls)
-        chromeBar?.animate()?.cancel()
-        chromeBar?.visibility = View.VISIBLE
-        chromeBar?.animate()?.alpha(1f)?.setDuration(180)?.start()
-        if (compact && scheduleHide) mainHandler.postDelayed(hideCompactControls, 2500L)
+    private fun activeControlViews(): List<View> =
+        if (compact) listOfNotNull(compactLeftHost, compactRightHost)
+        else listOfNotNull(chromeBar)
+
+    private fun revealOverlayControls(scheduleHide: Boolean = true) {
+        mainHandler.removeCallbacks(hideOverlayControls)
+        activeControlViews().forEach { host ->
+            host.animate().cancel()
+            host.visibility = View.VISIBLE
+            host.animate().alpha(1f).setDuration(180).start()
+        }
+        if (scheduleHide) mainHandler.postDelayed(hideOverlayControls, 2800L)
     }
+
+    private fun hideOverlayControlsImmediately() {
+        mainHandler.removeCallbacks(hideOverlayControls)
+        activeControlViews().forEach { host ->
+            host.animate().cancel()
+            host.alpha = 0f
+            host.visibility = View.INVISIBLE
+        }
+    }
+
+    private enum class VisibilityOverride { AUTO, FORCE_SHOW, FORCE_HIDE }
+
     private var overlayRotated = false
     private var backgroundMode = BACKGROUND_DEFAULT
+    private var backgroundTransparency = BACKGROUND_TRANSPARENCY_DEFAULT
+    private var solidBackgroundColor = BACKGROUND_SOLID_COLOR_DEFAULT
     private var lyricStrokeEnabled = false
     private var fontScalePercent = FONT_SCALE_DEFAULT_PERCENT
     private var lyricColor = LYRIC_COLOR_DEFAULT
     private var expandedBackgroundMode = BACKGROUND_DEFAULT
     private var compactBackgroundMode = BACKGROUND_DEFAULT
+    private var expandedBackgroundTransparency = BACKGROUND_TRANSPARENCY_DEFAULT
+    private var compactBackgroundTransparency = BACKGROUND_TRANSPARENCY_DEFAULT
+    private var expandedSolidBackgroundColor = BACKGROUND_SOLID_COLOR_DEFAULT
+    private var compactSolidBackgroundColor = BACKGROUND_SOLID_COLOR_DEFAULT
     private var expandedFontScalePercent = FONT_SCALE_DEFAULT_PERCENT
     private var compactFontScalePercent = FONT_SCALE_DEFAULT_PERCENT
     private var expandedLyricColor = LYRIC_COLOR_DEFAULT
     private var compactLyricColor = LYRIC_COLOR_DEFAULT
+    private var expandedSizeLocked = false
+    private var compactSizeLocked = false
+    private var defaultLyricSource = DEFAULT_SOURCE_AUTO
+    private var autoHideOnPause = false
+    private var isPlaybackActive = false
+    private var visibilityOverride = VisibilityOverride.AUTO
+    private var lastNotifiedVisible: Boolean? = null
+    private var lastNotifiedAutoHidden: Boolean? = null
     private var lyricOffsetMs = 0
     private var currentLyricIdentity = ""
     private var currentLyricSource = ""
@@ -169,12 +205,25 @@ class LyricsOverlayService : Service() {
         super.onCreate()
         instance = this
         isRunning = true
-        announceOverlayState()
         expandedBackgroundMode = normalizedBackgroundMode(
             prefs.getString(PREF_BACKGROUND_MODE, BACKGROUND_DEFAULT)
         )
         compactBackgroundMode = normalizedBackgroundMode(
             prefs.getString(PREF_BACKGROUND_MODE_COMPACT, expandedBackgroundMode)
+        )
+        expandedBackgroundTransparency = normalizedBackgroundTransparency(
+            prefs.getInt(PREF_BACKGROUND_TRANSPARENCY, BACKGROUND_TRANSPARENCY_DEFAULT)
+        )
+        compactBackgroundTransparency = normalizedBackgroundTransparency(
+            prefs.getInt(PREF_BACKGROUND_TRANSPARENCY_COMPACT, expandedBackgroundTransparency)
+        )
+        expandedSizeLocked = prefs.getBoolean(PREF_SIZE_LOCKED_EXPANDED, false)
+        compactSizeLocked = prefs.getBoolean(PREF_SIZE_LOCKED_COMPACT, false)
+        expandedSolidBackgroundColor = normalizedSolidBackgroundColor(
+            prefs.getString(PREF_BACKGROUND_SOLID_COLOR, BACKGROUND_SOLID_COLOR_DEFAULT)
+        )
+        compactSolidBackgroundColor = normalizedSolidBackgroundColor(
+            prefs.getString(PREF_BACKGROUND_SOLID_COLOR_COMPACT, expandedSolidBackgroundColor)
         )
         expandedFontScalePercent = normalizedFontScale(
             prefs.getInt(PREF_FONT_SCALE_PERCENT, FONT_SCALE_DEFAULT_PERCENT)
@@ -186,6 +235,12 @@ class LyricsOverlayService : Service() {
         compactLyricColor = normalizedLyricColor(
             prefs.getString(PREF_LYRIC_COLOR_COMPACT, expandedLyricColor)
         )
+        defaultLyricSource = normalizedDefaultSource(
+            prefs.getString(PREF_DEFAULT_LYRIC_SOURCE, DEFAULT_SOURCE_AUTO)
+        )
+        autoHideOnPause = prefs.getBoolean(PREF_AUTO_HIDE_ON_PAUSE, false)
+        isOverlayVisible = !autoHideOnPause
+        isAutoHiddenByPause = autoHideOnPause
         syncActiveVisualPreferences(false)
         lyricOffsetMs = prefs.getInt(PREF_LYRIC_OFFSET_MS, 0)
             .coerceIn(LYRIC_OFFSET_MIN_MS, LYRIC_OFFSET_MAX_MS)
@@ -194,10 +249,11 @@ class LyricsOverlayService : Service() {
         )
         overlayRotated = prefs.getBoolean(PREF_OVERLAY_ROTATED, false)
         createNotificationChannel()
+        announceOverlayState()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "com.tcrrry.desktoplyrics.REFRESH_MATCHES") {
+        if (intent?.action == ACTION_REFRESH_MATCHES) {
             webView?.evaluateJavascript("window.LobstaOverlay?.refreshMatchManagement();", null)
             return START_STICKY
         }
@@ -215,6 +271,53 @@ class LyricsOverlayService : Service() {
             return START_NOT_STICKY
         }
 
+        if (intent?.action == ACTION_FORCE_SHOW) {
+            if (overlayRoot != null) {
+                visibilityOverride = VisibilityOverride.FORCE_SHOW
+                evaluateOverlayVisibility()
+                return START_STICKY
+            }
+        }
+
+        if (intent?.action == ACTION_FORCE_HIDE) {
+            if (overlayRoot != null) {
+                visibilityOverride = VisibilityOverride.FORCE_HIDE
+                evaluateOverlayVisibility()
+                return START_STICKY
+            }
+        }
+
+        if (intent?.action == ACTION_TOGGLE_VISIBILITY) {
+            if (overlayRoot != null) {
+                visibilityOverride = if (isOverlayVisible) {
+                    VisibilityOverride.FORCE_HIDE
+                } else {
+                    VisibilityOverride.FORCE_SHOW
+                }
+                evaluateOverlayVisibility()
+                return START_STICKY
+            }
+        }
+
+        if (intent?.action == ACTION_SET_AUTO_HIDE_ON_PAUSE) {
+            autoHideOnPause = intent.getBooleanExtra(EXTRA_AUTO_HIDE_ON_PAUSE, false)
+            prefs.edit().putBoolean(PREF_AUTO_HIDE_ON_PAUSE, autoHideOnPause).apply()
+            if (visibilityOverride != VisibilityOverride.FORCE_HIDE) {
+                visibilityOverride = VisibilityOverride.AUTO
+            }
+            if (overlayRoot != null) {
+                evaluateOverlayVisibility()
+                return START_STICKY
+            }
+        }
+
+        if (intent?.action == ACTION_SET_DEFAULT_LYRIC_SOURCE) {
+            defaultLyricSource = normalizedDefaultSource(intent.getStringExtra(EXTRA_DEFAULT_LYRIC_SOURCE))
+            prefs.edit().putString(PREF_DEFAULT_LYRIC_SOURCE, defaultLyricSource).apply()
+            applyDefaultLyricSource()
+            if (overlayRoot != null) return START_STICKY
+        }
+
         if (intent?.action == ACTION_SET_BACKGROUND) {
             val targetCompact = intent.getBooleanExtra(EXTRA_TARGET_COMPACT, false)
             val value = normalizedBackgroundMode(
@@ -229,6 +332,88 @@ class LyricsOverlayService : Service() {
                 backgroundMode = value
                 applyBackgroundMode()
             }
+            if (overlayRoot != null) return START_STICKY
+        }
+
+        if (intent?.action == ACTION_SET_BACKGROUND_TRANSPARENCY) {
+            val targetCompact = intent.getBooleanExtra(EXTRA_TARGET_COMPACT, false)
+            val value = normalizedBackgroundTransparency(
+                intent.getIntExtra(EXTRA_BACKGROUND_TRANSPARENCY, BACKGROUND_TRANSPARENCY_DEFAULT)
+            )
+            if (targetCompact) compactBackgroundTransparency = value else expandedBackgroundTransparency = value
+            prefs.edit().putInt(
+                if (targetCompact) PREF_BACKGROUND_TRANSPARENCY_COMPACT else PREF_BACKGROUND_TRANSPARENCY,
+                value
+            ).apply()
+            if (displayedVisualTargetIsCompact() == targetCompact) {
+                backgroundTransparency = value
+                applyBackgroundTransparency()
+                overlayContent?.background = overlayBackground(compact)
+            }
+            if (overlayRoot != null) return START_STICKY
+        }
+
+        if (intent?.action == ACTION_SET_BACKGROUND_SOLID_COLOR) {
+            val targetCompact = intent.getBooleanExtra(EXTRA_TARGET_COMPACT, false)
+            val value = normalizedSolidBackgroundColor(
+                intent.getStringExtra(EXTRA_BACKGROUND_SOLID_COLOR)
+            )
+            if (targetCompact) compactSolidBackgroundColor = value else expandedSolidBackgroundColor = value
+            prefs.edit().putString(
+                if (targetCompact) PREF_BACKGROUND_SOLID_COLOR_COMPACT else PREF_BACKGROUND_SOLID_COLOR,
+                value
+            ).apply()
+            if (displayedVisualTargetIsCompact() == targetCompact) {
+                solidBackgroundColor = value
+                applySolidBackgroundColor()
+            }
+            if (overlayRoot != null) return START_STICKY
+        }
+
+        if (intent?.action == ACTION_SET_WIDTH) {
+            val targetCompact = intent.getBooleanExtra(EXTRA_TARGET_COMPACT, false)
+            val requestedWidth = intent.getIntExtra(EXTRA_WIDTH_PX, 0)
+            if (requestedWidth > 0) {
+                prefs.edit().putInt(
+                    if (targetCompact) PREF_COMPACT_WIDTH else PREF_EXPANDED_WIDTH,
+                    requestedWidth
+                ).apply()
+                if (fullscreenHost == null && compact == targetCompact && overlayRoot != null) {
+                    applyTargetWidth(requestedWidth)
+                }
+            }
+            if (overlayRoot != null) return START_STICKY
+        }
+
+        if (intent?.action == ACTION_SET_HEIGHT) {
+            val targetCompact = intent.getBooleanExtra(EXTRA_TARGET_COMPACT, false)
+            val requestedHeight = intent.getIntExtra(EXTRA_HEIGHT_PX, 0)
+            if (requestedHeight > 0) {
+                prefs.edit().putInt(
+                    if (targetCompact) PREF_COMPACT_HEIGHT else PREF_EXPANDED_HEIGHT,
+                    requestedHeight
+                ).apply()
+                if (fullscreenHost == null && compact == targetCompact && overlayRoot != null) {
+                    applyTargetHeight(requestedHeight)
+                }
+            }
+            if (overlayRoot != null) return START_STICKY
+        }
+
+        if (intent?.action == ACTION_SET_SIZE_LOCKED) {
+            val targetCompact = intent.getBooleanExtra(EXTRA_TARGET_COMPACT, false)
+            val locked = intent.getBooleanExtra(EXTRA_SIZE_LOCKED, false)
+            if (targetCompact) compactSizeLocked = locked else expandedSizeLocked = locked
+            prefs.edit().putBoolean(
+                if (targetCompact) PREF_SIZE_LOCKED_COMPACT else PREF_SIZE_LOCKED_EXPANDED,
+                locked
+            ).apply()
+            if (overlayRoot != null) return START_STICKY
+        }
+
+        if (intent?.action == ACTION_RESET_SIZE) {
+            val targetCompact = intent.getBooleanExtra(EXTRA_TARGET_COMPACT, false)
+            resetModeSize(targetCompact)
             if (overlayRoot != null) return START_STICKY
         }
 
@@ -324,9 +509,18 @@ class LyricsOverlayService : Service() {
             return START_NOT_STICKY
         }
 
+        if (intent?.action == ACTION_START || intent?.action == ACTION_FORCE_SHOW) {
+            if (intent.getBooleanExtra(EXTRA_FORCE_SHOW, false) || intent.action == ACTION_FORCE_SHOW) {
+                visibilityOverride = VisibilityOverride.FORCE_SHOW
+            } else if (visibilityOverride == VisibilityOverride.FORCE_HIDE) {
+                visibilityOverride = VisibilityOverride.AUTO
+            }
+        }
+
         startAsForeground()
         if (overlayRoot == null) createOverlay()
         startMediaMonitor()
+        evaluateOverlayVisibility()
         return START_STICKY
     }
 
@@ -353,11 +547,15 @@ class LyricsOverlayService : Service() {
         overlayRoot = null
         overlayContent = null
         chromeBar = null
+        compactLeftHost = null
+        compactRightHost = null
         dragTouchArea = null
         rotateButton = null
         scaleButton = null
         closeButton = null
         isRunning = false
+        isOverlayVisible = false
+        isAutoHiddenByPause = false
         announceOverlayState()
         super.onDestroy()
     }
@@ -370,6 +568,8 @@ class LyricsOverlayService : Service() {
             Intent(ACTION_STATE_CHANGED)
                 .setPackage(packageName)
                 .putExtra(EXTRA_RUNNING, isRunning)
+                .putExtra(EXTRA_VISIBLE, isOverlayVisible)
+                .putExtra(EXTRA_AUTO_HIDDEN_BY_PAUSE, isAutoHiddenByPause)
         )
     }
 
@@ -473,25 +673,6 @@ class LyricsOverlayService : Service() {
             }
         }
         @JavascriptInterface
-        fun mediaCommand(command: String) {
-            mainHandler.post {
-                val controller = currentController ?: return@post
-                runCatching {
-                    when (command) {
-                        "play" -> controller.transportControls.play()
-                        "pause" -> controller.transportControls.pause()
-                        "previous" -> controller.transportControls.skipToPrevious()
-                        "next" -> controller.transportControls.skipToNext()
-                        else -> return@runCatching
-                    }
-                }.onFailure {
-                    Log.w(LOG_TAG, "Media command failed: $command", it)
-                }
-                mainHandler.postDelayed({ scheduleSnapshot() }, 180L)
-            }
-        }
-
-        @JavascriptInterface
         fun mediaSeek(positionMs: Double) {
             if (!positionMs.isFinite()) return
             mainHandler.post {
@@ -554,6 +735,7 @@ class LyricsOverlayService : Service() {
         ) {
             if (track.isBlank() || requestId <= 0) return
             latestLyricsRequestId = requestId
+            val preferred = defaultLyricSource
             lyricsScope.launch {
                 val startedAt = SystemClock.elapsedRealtime()
                 val coverLookup = if (needsRemoteCover) {
@@ -564,6 +746,7 @@ class LyricsOverlayService : Service() {
                     artist,
                     album,
                     durationMs.takeIf { it.isFinite() && it > 0 }?.toLong() ?: 0L,
+                    preferredSource = preferred,
                     onPartial = { partial ->
                         if (requestId == latestLyricsRequestId) deliverLyricsResult(requestId, partial)
                     }
@@ -613,12 +796,21 @@ class LyricsOverlayService : Service() {
         }
     }
 
-    private fun startAsForeground() {
+    private fun buildNotification(visible: Boolean, autoHidden: Boolean): android.app.Notification {
         val openIntent = Intent(this, MainActivity::class.java)
         val openPendingIntent = PendingIntent.getActivity(
             this,
             0,
             openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val toggleIntent = Intent(this, LyricsOverlayService::class.java).apply {
+            action = ACTION_TOGGLE_VISIBILITY
+        }
+        val togglePendingIntent = PendingIntent.getService(
+            this,
+            2,
+            toggleIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val stopIntent = Intent(this, LyricsOverlayService::class.java).apply { action = ACTION_STOP }
@@ -629,17 +821,30 @@ class LyricsOverlayService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val statusText = when {
+            visible -> "歌词显示中 · 本地实时同步"
+            autoHidden -> "播放已暂停 · 歌词自动隐藏"
+            else -> "歌词已隐藏 · 点此快速显示"
+        }
+        val toggleLabel = if (visible) "隐藏歌词" else "显示歌词"
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("${getString(R.string.app_name)} 正在监听")
-            .setContentText("本地实时同步当前媒体会话")
+            .setContentTitle("${getString(R.string.app_name)} 正在运行")
+            .setContentText(statusText)
             .setContentIntent(openPendingIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .addAction(0, "关闭悬浮窗", stopPendingIntent)
+            .addAction(0, toggleLabel, togglePendingIntent)
+            .addAction(0, "停止服务", stopPendingIntent)
             .build()
+    }
 
+    private fun startAsForeground() {
+        val notification = buildNotification(isOverlayVisible, isAutoHiddenByPause)
+        lastNotifiedVisible = isOverlayVisible
+        lastNotifiedAutoHidden = isAutoHiddenByPause
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 NOTIFICATION_ID,
@@ -649,6 +854,58 @@ class LyricsOverlayService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+    }
+
+    private fun updateNotificationIfNeeded() {
+        if (lastNotifiedVisible == isOverlayVisible && lastNotifiedAutoHidden == isAutoHiddenByPause) return
+        lastNotifiedVisible = isOverlayVisible
+        lastNotifiedAutoHidden = isAutoHiddenByPause
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(NOTIFICATION_ID, buildNotification(isOverlayVisible, isAutoHiddenByPause))
+    }
+
+    private fun evaluateOverlayVisibility() {
+        val desiredVisible = when (visibilityOverride) {
+            VisibilityOverride.FORCE_SHOW -> true
+            VisibilityOverride.FORCE_HIDE -> false
+            VisibilityOverride.AUTO -> !autoHideOnPause || isPlaybackActive
+        }
+        val autoHidden = !desiredVisible &&
+            visibilityOverride == VisibilityOverride.AUTO &&
+            autoHideOnPause &&
+            !isPlaybackActive
+
+        val changed = isOverlayVisible != desiredVisible || isAutoHiddenByPause != autoHidden
+        isOverlayVisible = desiredVisible
+        isAutoHiddenByPause = autoHidden
+
+        val root = overlayRoot
+        val lp = windowParams
+        if (root != null && fullscreenHost == null) {
+            val targetViewVisibility = if (desiredVisible) View.VISIBLE else View.GONE
+            if (root.visibility != targetViewVisibility) {
+                root.visibility = targetViewVisibility
+            }
+            if (lp != null) {
+                val hadKeepOn = (lp.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+                if (hadKeepOn != desiredVisible) {
+                    lp.flags = if (desiredVisible) {
+                        lp.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    } else {
+                        lp.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
+                    }
+                    runCatching { windowManager.updateViewLayout(root, lp) }
+                }
+            }
+        }
+        if (webReady) {
+            webView?.evaluateJavascript(
+                "window.LobstaOverlay && window.LobstaOverlay.setOverlayHidden(${!desiredVisible});",
+                null
+            )
+        }
+        updateNotificationIfNeeded()
+        if (changed) announceOverlayState()
     }
 
     private fun createNotificationChannel() {
@@ -672,31 +929,37 @@ class LyricsOverlayService : Service() {
         val safeBounds = currentSafeDisplayBounds()
         lastDisplayWidth = screenWidth
         lastDisplayHeight = screenHeight
+        val density = resources.displayMetrics.density
         val storedExpandedWidth = prefs.getInt(
-            "width",
-            min(dp(360), max(1, safeBounds.width() - dp(24)))
+            PREF_EXPANDED_WIDTH,
+            defaultExpandedWidthPx(safeBounds.width(), density)
         )
-        val storedCompactWidth = prefs.getInt(PREF_COMPACT_WIDTH, storedExpandedWidth)
+        val storedCompactWidth = prefs.getInt(
+            PREF_COMPACT_WIDTH,
+            defaultCompactWidthPx(safeBounds.width(), density)
+        )
         val wasCompact = prefs.getBoolean("compact", false)
-        val storedNormalHeight = prefs.getInt("height", dp(520))
+        val storedNormalHeight = prefs.getInt(
+            PREF_EXPANDED_HEIGHT,
+            defaultExpandedHeightPx(safeBounds.height(), density)
+        )
         syncActiveVisualPreferences(wasCompact)
-        val compactMinimumHeight = dp(compactMinimumHeightDp(compactFontScalePercent))
-        val storedCompactHeight = prefs.getInt("compact_height_v3", max(dp(48), compactMinimumHeight))
-        val activeStoredHeight = if (wasCompact) storedCompactHeight else storedNormalHeight
-        compact = activeStoredHeight <= dp(COMPACT_MAX_HEIGHT_DP)
+        val storedCompactHeight = prefs.getInt(
+            PREF_COMPACT_HEIGHT,
+            defaultCompactHeightPx(compactFontScalePercent, density)
+        )
+        compact = wasCompact
         syncActiveVisualPreferences(compact)
-        val normalHeightSource = if (!compact && wasCompact) activeStoredHeight else storedNormalHeight
-        val compactHeightSource = if (compact && !wasCompact) activeStoredHeight else storedCompactHeight
         val normalSize = fittedLogicalOverlaySize(
             storedExpandedWidth,
-            normalHeightSource,
+            storedNormalHeight,
             isCompact = false,
             rotated = overlayRotated,
             safeBounds = safeBounds
         )
         val compactSize = fittedLogicalOverlaySize(
             storedCompactWidth,
-            compactHeightSource,
+            storedCompactHeight,
             isCompact = true,
             rotated = overlayRotated,
             safeBounds = safeBounds
@@ -757,7 +1020,7 @@ class LyricsOverlayService : Service() {
         }
         windowParams = params
 
-        val root = FrameLayout(this).apply {
+        val root = OverlayRootLayout(this).apply {
             clipChildren = false
             clipToPadding = false
             setBackgroundColor(Color.TRANSPARENT)
@@ -799,6 +1062,15 @@ class LyricsOverlayService : Service() {
             setBackgroundColor(Color.TRANSPARENT)
         }
         chromeBar = chrome
+
+        val leftHost = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        compactLeftHost = leftHost
+        val rightHost = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        compactRightHost = rightHost
 
         val dragArea = View(this)
         dragTouchArea = dragArea
@@ -846,10 +1118,6 @@ class LyricsOverlayService : Service() {
 
             override fun onTouch(view: View, event: MotionEvent): Boolean {
                 val lp = windowParams ?: return false
-                if (compact) {
-                    if (event.actionMasked == MotionEvent.ACTION_DOWN) revealCompactControls(false)
-                    if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) revealCompactControls()
-                }
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         downRawX = event.rawX
@@ -902,7 +1170,6 @@ class LyricsOverlayService : Service() {
 
             override fun onTouch(view: View, event: MotionEvent): Boolean {
                 val lp = windowParams ?: return false
-                if (compact) revealCompactControls(event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         downRawX = event.rawX
@@ -913,13 +1180,15 @@ class LyricsOverlayService : Service() {
                         downHeight = lp.height
                         resizing = false
                         movedBeforeLongPress = false
-                        pendingLongPress = Runnable {
-                            singleTap?.let(mainHandler::removeCallbacks)
-                            singleTap = null
-                            resizing = true
-                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        }.also {
-                            mainHandler.postDelayed(it, ViewConfiguration.getLongPressTimeout().toLong())
+                        if (!isActiveSizeLocked()) {
+                            pendingLongPress = Runnable {
+                                singleTap?.let(mainHandler::removeCallbacks)
+                                singleTap = null
+                                resizing = true
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            }.also {
+                                mainHandler.postDelayed(it, ViewConfiguration.getLongPressTimeout().toLong())
+                            }
                         }
                         return true
                     }
@@ -947,9 +1216,18 @@ class LyricsOverlayService : Service() {
                             lp.y = downY
                         } else {
                             val minimumWidth = minimumOverlayWidth(safe.width())
-                            val availableWidth = max(minimumWidth, safe.right - downX)
-                            lp.width = (downWidth + deltaX).toInt()
-                                .coerceIn(minimumWidth, availableWidth)
+                            if (compact) {
+                                val rightEdge = downX + downWidth
+                                val availableWidth = max(minimumWidth, rightEdge - safe.left)
+                                lp.width = (downWidth - deltaX).toInt()
+                                    .coerceIn(minimumWidth, availableWidth)
+                                lp.x = rightEdge - lp.width
+                            } else {
+                                val availableWidth = max(minimumWidth, safe.right - downX)
+                                lp.width = (downWidth + deltaX).toInt()
+                                    .coerceIn(minimumWidth, availableWidth)
+                                lp.x = downX
+                            }
                             val bottomEdge = downY + downHeight
                             val minimumHeight = dp(compactMinimumHeightDp(fontScalePercent))
                             val maximumHeight = max(minimumHeight, bottomEdge - safe.top)
@@ -970,6 +1248,7 @@ class LyricsOverlayService : Service() {
                                 setCompactUi(compactForSize)
                             }
                             saveSize(lp)
+                            announceOverlayState()
                         } else if (!movedBeforeLongPress) {
                             view.performClick()
                         }
@@ -985,6 +1264,7 @@ class LyricsOverlayService : Service() {
                                 setCompactUi(compactForSize)
                             }
                             saveSize(lp)
+                            announceOverlayState()
                         }
                         resizing = false
                         return true
@@ -1023,12 +1303,19 @@ class LyricsOverlayService : Service() {
                     applyLyricColor()
                     applyLyricOffset()
                     applyTranslationMode()
+                    applyDefaultLyricSource()
                     evaluateJavascript(
                         "window.LobstaOverlay && window.LobstaOverlay.setCompact($compact);",
                         null
                     )
                     applyHorizontalWebLayout()
                     applyBackgroundMode()
+                    applyBackgroundTransparency()
+                    applySolidBackgroundColor()
+                    evaluateJavascript(
+                        "window.LobstaOverlay && window.LobstaOverlay.setOverlayHidden(${!isOverlayVisible});",
+                        null
+                    )
                     pendingSnapshot?.let { deliverToWeb(it) } ?: scheduleSnapshot()
                 }
             }
@@ -1044,9 +1331,19 @@ class LyricsOverlayService : Service() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
         content.addView(chrome, FrameLayout.LayoutParams(
-            if (compact) dp(26) else ViewGroup.LayoutParams.WRAP_CONTENT,
-            if (compact) ViewGroup.LayoutParams.MATCH_PARENT else dp(28),
-            if (compact) Gravity.END or Gravity.CENTER_VERTICAL else Gravity.END or Gravity.BOTTOM
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            dp(44),
+            Gravity.END or Gravity.TOP
+        ))
+        content.addView(leftHost, FrameLayout.LayoutParams(
+            dp(48),
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            Gravity.START or Gravity.CENTER_VERTICAL
+        ))
+        content.addView(rightHost, FrameLayout.LayoutParams(
+            dp(48),
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            Gravity.END or Gravity.CENTER_VERTICAL
         ))
         updateControlLayout(compact)
 
@@ -1064,9 +1361,12 @@ class LyricsOverlayService : Service() {
         host.addView(player, FrameLayout.LayoutParams(-1, -1))
         syncActiveVisualPreferences(false)
         player.evaluateJavascript("window.LobstaOverlay.setCompact(false);", null)
+        player.evaluateJavascript("window.LobstaOverlay.setOverlayHidden(false);", null)
         applyFontScale(fontScalePercent, adjustCompactHeight = false)
         applyLyricColor()
         applyBackgroundMode()
+        applyBackgroundTransparency()
+        applySolidBackgroundColor()
         updateFullscreenLayout()
         return true
     }
@@ -1088,11 +1388,13 @@ class LyricsOverlayService : Service() {
             applyFontScale(fontScalePercent, adjustCompactHeight = false)
             applyLyricColor()
             applyBackgroundMode()
+            applyBackgroundTransparency()
+            applySolidBackgroundColor()
         }
         fullscreenHost = null
         overlayWebHost = null
         applyHorizontalWebLayout()
-        overlayRoot?.visibility = View.VISIBLE
+        evaluateOverlayVisibility()
         val size = currentDisplaySize()
         if (size.first != lastDisplayWidth || size.second != lastDisplayHeight) adaptOverlayToDisplay()
     }
@@ -1173,10 +1475,107 @@ class LyricsOverlayService : Service() {
     }
 
     private fun minimumOverlayWidth(screenWidth: Int = currentDisplaySize().first): Int {
-        val oneThirdScreen = screenWidth / 3
-        val requestedMinimum = oneThirdScreen.coerceIn(dp(112), dp(140))
+        val quarterScreen = (screenWidth * 0.25f).roundToInt()
+        val requestedMinimum = max(dp(220), quarterScreen)
         return min(requestedMinimum, max(1, screenWidth))
     }
+
+    private fun applyTargetWidth(requestedWidthPx: Int) {
+        if (fullscreenHost != null) return
+        val root = overlayRoot ?: return
+        val lp = windowParams ?: return
+        val safe = currentSafeDisplayBounds()
+        val centerX = lp.x + lp.width / 2f
+        val currentLogical = windowToLogicalSize(lp.width, lp.height, overlayRotated)
+        val fittedLogical = fittedLogicalOverlaySize(
+            requestedWidthPx,
+            currentLogical.second,
+            isCompact = compact,
+            rotated = overlayRotated,
+            safeBounds = safe
+        )
+        val fittedWindow = logicalToWindowSize(fittedLogical, overlayRotated)
+        lp.width = fittedWindow.first
+        lp.height = fittedWindow.second
+        lp.x = (centerX - lp.width / 2f).roundToInt()
+            .coerceIn(safe.left, max(safe.left, safe.right - lp.width))
+        lp.y = lp.y.coerceIn(safe.top, max(safe.top, safe.bottom - lp.height))
+        applyOverlayRotationLayout()
+        windowManager.updateViewLayout(root, lp)
+        saveOverlayGeometry(compact, lp, saveSize = true)
+    }
+
+    private fun applyTargetHeight(requestedHeightPx: Int) {
+        if (fullscreenHost != null) return
+        val root = overlayRoot ?: return
+        val lp = windowParams ?: return
+        val safe = currentSafeDisplayBounds()
+        val centerY = lp.y + lp.height / 2f
+        val currentLogical = windowToLogicalSize(lp.width, lp.height, overlayRotated)
+        val fittedLogical = fittedLogicalOverlaySize(
+            currentLogical.first,
+            requestedHeightPx,
+            isCompact = compact,
+            rotated = overlayRotated,
+            safeBounds = safe
+        )
+        val fittedWindow = logicalToWindowSize(fittedLogical, overlayRotated)
+        lp.width = fittedWindow.first
+        lp.height = fittedWindow.second
+        lp.x = lp.x.coerceIn(safe.left, max(safe.left, safe.right - lp.width))
+        lp.y = (centerY - lp.height / 2f).roundToInt()
+            .coerceIn(safe.top, max(safe.top, safe.bottom - lp.height))
+        applyOverlayRotationLayout()
+        windowManager.updateViewLayout(root, lp)
+        saveOverlayGeometry(compact, lp, saveSize = true)
+    }
+
+    private fun resetModeSize(targetCompact: Boolean) {
+        val safe = currentSafeDisplayBounds()
+        val density = resources.displayMetrics.density
+        val defaultW = if (targetCompact) {
+            defaultCompactWidthPx(safe.width(), density)
+        } else {
+            defaultExpandedWidthPx(safe.width(), density)
+        }
+        val defaultH = if (targetCompact) {
+            defaultCompactHeightPx(compactFontScalePercent, density)
+        } else {
+            defaultExpandedHeightPx(safe.height(), density)
+        }
+        prefs.edit()
+            .putInt(if (targetCompact) PREF_COMPACT_WIDTH else PREF_EXPANDED_WIDTH, defaultW)
+            .putInt(if (targetCompact) PREF_COMPACT_HEIGHT else PREF_EXPANDED_HEIGHT, defaultH)
+            .apply()
+
+        if (fullscreenHost == null && compact == targetCompact) {
+            val root = overlayRoot ?: return
+            val lp = windowParams ?: return
+            val centerX = lp.x + lp.width / 2f
+            val centerY = lp.y + lp.height / 2f
+            val fittedLogical = fittedLogicalOverlaySize(
+                defaultW,
+                defaultH,
+                isCompact = targetCompact,
+                rotated = overlayRotated,
+                safeBounds = safe
+            )
+            val fittedWindow = logicalToWindowSize(fittedLogical, overlayRotated)
+            lp.width = fittedWindow.first
+            lp.height = fittedWindow.second
+            lp.x = (centerX - lp.width / 2f).roundToInt()
+                .coerceIn(safe.left, max(safe.left, safe.right - lp.width))
+            lp.y = (centerY - lp.height / 2f).roundToInt()
+                .coerceIn(safe.top, max(safe.top, safe.bottom - lp.height))
+            applyOverlayRotationLayout()
+            windowManager.updateViewLayout(root, lp)
+            saveOverlayGeometry(targetCompact, lp, saveSize = true)
+        }
+        announceOverlayState()
+    }
+
+    private fun isActiveSizeLocked(): Boolean =
+        if (compact) compactSizeLocked else expandedSizeLocked
 
     private fun fittedOverlaySize(
         desiredWidth: Int,
@@ -1194,7 +1593,7 @@ class LyricsOverlayService : Service() {
         val requestedMinHeight = if (isCompact) {
             dp(compactMinimumHeightDp(fontScalePercent))
         } else {
-            dp(COMPACT_MAX_HEIGHT_DP + 1)
+            dp(EXPANDED_MIN_HEIGHT_DP)
         }
         val minHeight = min(requestedMinHeight, maxHeight)
 
@@ -1271,27 +1670,35 @@ class LyricsOverlayService : Service() {
 
     private fun chromeButton(label: String, action: () -> Unit): TextView = TextView(this).apply {
         text = label
-        setTextColor(Color.argb(225, 255, 255, 255))
-        textSize = 11f
+        setTextColor(Color.argb(235, 255, 255, 255))
+        textSize = 12f
         includeFontPadding = false
         gravity = Gravity.CENTER
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.argb(72, 0, 0, 0))
+            setStroke(dp(1), Color.argb(36, 255, 255, 255))
+        }
         setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(190, 0, 0, 0))
         setOnClickListener { action() }
     }
 
     private fun setChromeIcon(button: TextView, drawableRes: Int) {
         val icon = AppCompatResources.getDrawable(this, drawableRes)?.mutate()?.apply {
-            setTint(Color.argb(225, 255, 255, 255))
+            setTint(Color.argb(235, 255, 255, 255))
         }
         button.text = ""
         button.setCompoundDrawablesWithIntrinsicBounds(icon, null, null, null)
+        val iconPx = dp(22)
+        val pad = ((dp(44) - iconPx) / 2).coerceAtLeast(0)
+        button.setPadding(pad, 0, pad, 0)
     }
 
     private fun overlayBackground(isCompact: Boolean): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(22).toFloat()
         setColor(Color.TRANSPARENT)
-        if (!isCompact) {
+        if (!isCompact && backgroundMode != BACKGROUND_TRANSPARENT && backgroundTransparency < 100) {
             setStroke(dp(1), Color.argb(45, 255, 255, 255))
         }
     }
@@ -1335,9 +1742,9 @@ class LyricsOverlayService : Service() {
         saveOverlayGeometry(compact, lp, saveSize = true)
         val desiredSize = if (nextCompact) {
             prefs.getInt(PREF_COMPACT_WIDTH, currentLogicalSize.first) to
-                prefs.getInt("compact_height_v3", dp(48))
+                prefs.getInt("compact_height_v3", dp(56))
         } else {
-            prefs.getInt("width", currentLogicalSize.first) to prefs.getInt("height", dp(520))
+            prefs.getInt(PREF_EXPANDED_WIDTH, currentLogicalSize.first) to prefs.getInt("height", dp(520))
         }
         syncActiveVisualPreferences(nextCompact)
         val fittedLogicalSize = fittedLogicalOverlaySize(
@@ -1416,6 +1823,8 @@ class LyricsOverlayService : Service() {
         applyFontScale(previousFontScalePercent, adjustCompactHeight = false)
         applyLyricColor()
         applyBackgroundMode()
+        applyBackgroundTransparency()
+        applySolidBackgroundColor()
     }
 
     private fun applyReadingOptions() {
@@ -1432,6 +1841,8 @@ class LyricsOverlayService : Service() {
             if (targetCompact) PREF_LYRIC_STROKE_COMPACT else PREF_LYRIC_STROKE, false
         )
         backgroundMode = if (targetCompact) compactBackgroundMode else expandedBackgroundMode
+        backgroundTransparency = if (targetCompact) compactBackgroundTransparency else expandedBackgroundTransparency
+        solidBackgroundColor = if (targetCompact) compactSolidBackgroundColor else expandedSolidBackgroundColor
         fontScalePercent = if (targetCompact) compactFontScalePercent else expandedFontScalePercent
         lyricColor = if (targetCompact) compactLyricColor else expandedLyricColor
     }
@@ -1442,6 +1853,29 @@ class LyricsOverlayService : Service() {
         val encodedMode = JSONObject.quote(backgroundMode)
         webView?.evaluateJavascript(
             "window.LobstaOverlay && window.LobstaOverlay.setBackgroundMode($encodedMode);",
+            null
+        )
+    }
+
+    private fun applyBackgroundTransparency() {
+        webView?.evaluateJavascript(
+            "window.LobstaOverlay && window.LobstaOverlay.setBackgroundTransparency($backgroundTransparency);",
+            null
+        )
+    }
+
+    private fun applySolidBackgroundColor() {
+        val encodedColor = JSONObject.quote(solidBackgroundColor)
+        webView?.evaluateJavascript(
+            "window.LobstaOverlay && window.LobstaOverlay.setSolidBackgroundColor($encodedColor);",
+            null
+        )
+    }
+
+    private fun applyDefaultLyricSource() {
+        val encodedSource = JSONObject.quote(defaultLyricSource)
+        webView?.evaluateJavascript(
+            "window.LobstaOverlay && window.LobstaOverlay.setDefaultLyricSource($encodedSource);",
             null
         )
     }
@@ -1557,7 +1991,21 @@ class LyricsOverlayService : Service() {
         BACKGROUND_LOW -> BACKGROUND_LOW
         BACKGROUND_MEDIUM -> BACKGROUND_MEDIUM
         BACKGROUND_HIGH -> BACKGROUND_HIGH
+        BACKGROUND_SOLID -> BACKGROUND_SOLID
         else -> BACKGROUND_DEFAULT
+    }
+
+    private fun normalizedBackgroundTransparency(value: Int): Int =
+        value.coerceIn(BACKGROUND_TRANSPARENCY_MIN, BACKGROUND_TRANSPARENCY_MAX)
+
+    private fun normalizedSolidBackgroundColor(value: String?): String {
+        val normalized = value.orEmpty().uppercase(Locale.ROOT)
+        return if (Regex("^#[0-9A-F]{6}$").matches(normalized)) normalized else BACKGROUND_SOLID_COLOR_DEFAULT
+    }
+
+    private fun normalizedDefaultSource(value: String?): String = when (value) {
+        SOURCE_QQ, SOURCE_NETEASE, SOURCE_LRCLIB -> value
+        else -> DEFAULT_SOURCE_AUTO
     }
 
     private fun normalizedLyricColor(value: String?): String {
@@ -1576,9 +2024,8 @@ class LyricsOverlayService : Service() {
 
     private fun updateControlLayout(isCompact: Boolean) {
         val chrome = chromeBar ?: return
-        revealCompactControls()
-        chrome.orientation = if (isCompact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        chrome.gravity = Gravity.CENTER
+        val leftHost = compactLeftHost
+        val rightHost = compactRightHost
         scaleButton?.let {
             setChromeIcon(
                 it,
@@ -1591,57 +2038,64 @@ class LyricsOverlayService : Service() {
         }
 
         chrome.removeAllViews()
+        leftHost?.removeAllViews()
+        rightHost?.removeAllViews()
+
         if (isCompact) {
-            scaleButton?.let(chrome::addView)
-            closeButton?.let(chrome::addView)
+            chrome.visibility = View.GONE
+            scaleButton?.let { button ->
+                button.translationX = 0f
+                val pad = ((dp(44) - dp(22)) / 2).coerceAtLeast(0)
+                button.setPadding(pad, 0, pad, 0)
+                leftHost?.addView(
+                    button,
+                    FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER)
+                )
+            }
+            closeButton?.let { button ->
+                button.translationX = 0f
+                val pad = ((dp(44) - dp(22)) / 2).coerceAtLeast(0)
+                button.setPadding(pad, 0, pad, 0)
+                rightHost?.addView(
+                    button,
+                    FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER)
+                )
+            }
         } else {
+            leftHost?.visibility = View.GONE
+            rightHost?.visibility = View.GONE
+            chrome.orientation = LinearLayout.HORIZONTAL
+            chrome.gravity = Gravity.CENTER
+
             rotateButton?.let(chrome::addView)
             chrome.addView(
                 View(this),
-                LinearLayout.LayoutParams(dp(6), ViewGroup.LayoutParams.MATCH_PARENT)
+                LinearLayout.LayoutParams(dp(8), ViewGroup.LayoutParams.MATCH_PARENT)
             )
             scaleButton?.let(chrome::addView)
             chrome.addView(
                 View(this),
-                LinearLayout.LayoutParams(dp(6), ViewGroup.LayoutParams.MATCH_PARENT)
+                LinearLayout.LayoutParams(dp(8), ViewGroup.LayoutParams.MATCH_PARENT)
             )
             closeButton?.let(chrome::addView)
-        }
 
-        val params = (chrome.layoutParams as? FrameLayout.LayoutParams)
-            ?: FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28))
-        params.width = if (isCompact) dp(26) else ViewGroup.LayoutParams.WRAP_CONTENT
-        params.height = if (isCompact) ViewGroup.LayoutParams.MATCH_PARENT else dp(32)
-        params.gravity = if (isCompact) {
-            Gravity.END or Gravity.CENTER_VERTICAL
-        } else {
-            Gravity.END or Gravity.TOP
-        }
-        params.setMargins(0, if (isCompact) 0 else dp(12), if (isCompact) 0 else dp(17), 0)
-        chrome.layoutParams = params
+            val params = (chrome.layoutParams as? FrameLayout.LayoutParams)
+                ?: FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44))
+            params.width = ViewGroup.LayoutParams.WRAP_CONTENT
+            params.height = dp(44)
+            params.gravity = Gravity.END or Gravity.TOP
+            params.setMargins(0, dp(10), dp(12), 0)
+            chrome.layoutParams = params
 
-        if (isCompact) {
-            closeButton?.translationX = dp(3).toFloat()
-            scaleButton?.translationX = dp(3).toFloat()
-            closeButton?.layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-            scaleButton?.layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-        } else {
             rotateButton?.translationX = 0f
             closeButton?.translationX = 0f
             scaleButton?.translationX = 0f
-            rotateButton?.layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
-            closeButton?.layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
-            scaleButton?.layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+            rotateButton?.layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            scaleButton?.layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            closeButton?.layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            chrome.requestLayout()
         }
-        chrome.requestLayout()
+        hideOverlayControlsImmediately()
 
         dragTouchArea?.let { area ->
             val areaParams = (area.layoutParams as? FrameLayout.LayoutParams)
@@ -1773,6 +2227,18 @@ class LyricsOverlayService : Service() {
 
     private fun dispatchSnapshot() {
         val controller = currentController
+        val previousPlaybackActive = isPlaybackActive
+        val nowPlaybackActive = controller?.playbackState?.state.let {
+            it == PlaybackState.STATE_PLAYING ||
+                it == PlaybackState.STATE_BUFFERING ||
+                it == PlaybackState.STATE_CONNECTING
+        }
+        isPlaybackActive = nowPlaybackActive
+        if (nowPlaybackActive && !previousPlaybackActive && visibilityOverride == VisibilityOverride.FORCE_SHOW) {
+            visibilityOverride = VisibilityOverride.AUTO
+        }
+        evaluateOverlayVisibility()
+
         val snapshot = if (controller == null) {
             JSONObject().put("hasSession", false).put("permissionRequired", false)
         } else {
@@ -1921,34 +2387,215 @@ class LyricsOverlayService : Service() {
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density + 0.5f).toInt()
 
+    private inner class OverlayRootLayout(context: Context) : FrameLayout(context) {
+        private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+        private var pendingEdgeMask = 0
+        private var edgeResizing = false
+        private var downRawX = 0f
+        private var downRawY = 0f
+        private var downX = 0
+        private var downY = 0
+        private var downW = 0
+        private var downH = 0
+
+        private fun isPointInsideVisibleControls(rawX: Float, rawY: Float): Boolean {
+            val loc = IntArray(2)
+            return activeControlViews().any { view ->
+                if (view.visibility != View.VISIBLE || view.alpha <= 0.1f) return@any false
+                view.getLocationOnScreen(loc)
+                rawX >= loc[0] && rawX <= loc[0] + view.width &&
+                    rawY >= loc[1] && rawY <= loc[1] + view.height
+            }
+        }
+
+        private fun computeEdgeMask(x: Float, y: Float, w: Int, h: Int): Int {
+            val edgeX = min(dp(26), max(dp(12), w / 5)).toFloat()
+            val edgeY = if (compact) {
+                min(dp(14), max(dp(8), h / 4)).toFloat()
+            } else {
+                min(dp(26), max(dp(12), h / 5)).toFloat()
+            }
+            var mask = 0
+            if (x <= edgeX) mask = mask or EDGE_LEFT
+            else if (x >= w - edgeX) mask = mask or EDGE_RIGHT
+            if (y <= edgeY) mask = mask or EDGE_TOP
+            else if (y >= h - edgeY) mask = mask or EDGE_BOTTOM
+            return mask
+        }
+
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            val handled = super.dispatchTouchEvent(ev)
+            if (!edgeResizing) {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> revealOverlayControls(scheduleHide = false)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> revealOverlayControls(scheduleHide = true)
+                }
+            }
+            return handled
+        }
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            val lp = windowParams ?: return false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    edgeResizing = false
+                    pendingEdgeMask = if (isActiveSizeLocked() || isPointInsideVisibleControls(ev.rawX, ev.rawY)) {
+                        0
+                    } else {
+                        computeEdgeMask(ev.x, ev.y, width, height)
+                    }
+                    downRawX = ev.rawX
+                    downRawY = ev.rawY
+                    downX = lp.x
+                    downY = lp.y
+                    downW = lp.width
+                    downH = lp.height
+                    return false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (edgeResizing) return true
+                    if (pendingEdgeMask != 0) {
+                        val dx = kotlin.math.abs(ev.rawX - downRawX)
+                        val dy = kotlin.math.abs(ev.rawY - downRawY)
+                        if (max(dx, dy) > touchSlop) {
+                            edgeResizing = true
+                            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            return true
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    pendingEdgeMask = 0
+                }
+            }
+            return false
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            if (!edgeResizing) return super.onTouchEvent(ev)
+            val lp = windowParams ?: return false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (ev.rawX - downRawX).roundToInt()
+                    val dy = (ev.rawY - downRawY).roundToInt()
+                    val safe = currentSafeDisplayBounds()
+                    val logicalScreenW = if (overlayRotated) safe.height() else safe.width()
+                    val logicalScreenH = if (overlayRotated) safe.width() else safe.height()
+                    val logicalMinW = minimumOverlayWidth(logicalScreenW)
+                    val logicalMaxW = max(logicalMinW, logicalScreenW)
+                    val logicalMinH = if (compact) dp(compactMinimumHeightDp(fontScalePercent)) else dp(EXPANDED_MIN_HEIGHT_DP)
+                    val maxAllowedH = max(logicalMinH, logicalScreenH - dp(DISPLAY_EDGE_MARGIN_DP))
+                    val logicalMaxH = if (compact) min(dp(COMPACT_MAX_HEIGHT_DP), maxAllowedH) else maxAllowedH
+
+                    val minPhys = logicalToWindowSize(logicalMinW to logicalMinH, overlayRotated)
+                    val maxPhys = logicalToWindowSize(logicalMaxW to logicalMaxH, overlayRotated)
+                    val minW = minPhys.first
+                    val minH = minPhys.second
+                    val maxW = max(minW, maxPhys.first)
+                    val maxH = max(minH, maxPhys.second)
+
+                    var newX = downX
+                    var newY = downY
+                    var newW = downW
+                    var newH = downH
+                    if ((pendingEdgeMask and EDGE_LEFT) != 0) {
+                        val rightEdge = downX + downW
+                        val availW = min(maxW, max(minW, rightEdge - safe.left))
+                        newW = (downW - dx).coerceIn(minW, availW)
+                        newX = rightEdge - newW
+                    } else if ((pendingEdgeMask and EDGE_RIGHT) != 0) {
+                        val availW = min(maxW, max(minW, safe.right - downX))
+                        newW = (downW + dx).coerceIn(minW, availW)
+                    }
+                    if ((pendingEdgeMask and EDGE_TOP) != 0) {
+                        val bottomEdge = downY + downH
+                        val availH = min(maxH, max(minH, bottomEdge - safe.top))
+                        newH = (downH - dy).coerceIn(minH, availH)
+                        newY = bottomEdge - newH
+                    } else if ((pendingEdgeMask and EDGE_BOTTOM) != 0) {
+                        val availH = min(maxH, max(minH, safe.bottom - downY))
+                        newH = (downH + dy).coerceIn(minH, availH)
+                    }
+                    lp.x = newX
+                    lp.y = newY
+                    lp.width = newW
+                    lp.height = newH
+                    applyOverlayRotationLayout()
+                    windowManager.updateViewLayout(this, lp)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    edgeResizing = false
+                    pendingEdgeMask = 0
+                    saveOverlayGeometry(compact, lp, saveSize = true)
+                    announceOverlayState()
+                    revealOverlayControls(scheduleHide = true)
+                }
+            }
+            return true
+        }
+    }
+
     companion object {
         var instance: LyricsOverlayService? = null
             private set
-        const val ACTION_START = "com.tcrrry.desktoplyrics.action.START_LYRICS_OVERLAY"
-        const val ACTION_STOP = "com.tcrrry.desktoplyrics.action.STOP_LYRICS_OVERLAY"
-        const val ACTION_STATE_CHANGED = "com.tcrrry.desktoplyrics.action.LYRICS_OVERLAY_STATE_CHANGED"
-        const val ACTION_SET_BACKGROUND = "com.tcrrry.desktoplyrics.action.SET_LYRICS_BACKGROUND"
-        const val ACTION_SET_FONT_SCALE = "com.tcrrry.desktoplyrics.action.SET_LYRICS_FONT_SCALE"
-        const val ACTION_SET_LYRIC_COLOR = "com.tcrrry.desktoplyrics.action.SET_LYRIC_COLOR"
-        const val ACTION_SET_LYRIC_OFFSET = "com.tcrrry.desktoplyrics.action.SET_LYRIC_OFFSET"
-        const val ACTION_CLEAR_LYRIC_OFFSET_MEMORIES = "com.tcrrry.desktoplyrics.action.CLEAR_LYRIC_OFFSET_MEMORIES"
-        const val ACTION_DELETE_LYRIC_OFFSET_MEMORY = "com.tcrrry.desktoplyrics.action.DELETE_LYRIC_OFFSET_MEMORY"
-        const val ACTION_SET_TRANSLATION_MODE = "com.tcrrry.desktoplyrics.action.SET_TRANSLATION_MODE"
+        const val ACTION_START = "com.xyzxyz.desktoplyrics.action.START_LYRICS_OVERLAY"
+        const val ACTION_STOP = "com.xyzxyz.desktoplyrics.action.STOP_LYRICS_OVERLAY"
+        const val ACTION_FORCE_SHOW = "com.xyzxyz.desktoplyrics.action.FORCE_SHOW_LYRICS_OVERLAY"
+        const val ACTION_FORCE_HIDE = "com.xyzxyz.desktoplyrics.action.FORCE_HIDE_LYRICS_OVERLAY"
+        const val ACTION_TOGGLE_VISIBILITY = "com.xyzxyz.desktoplyrics.action.TOGGLE_LYRICS_VISIBILITY"
+        const val ACTION_STATE_CHANGED = "com.xyzxyz.desktoplyrics.action.LYRICS_OVERLAY_STATE_CHANGED"
+        const val ACTION_SET_BACKGROUND = "com.xyzxyz.desktoplyrics.action.SET_LYRICS_BACKGROUND"
+        const val ACTION_SET_BACKGROUND_TRANSPARENCY = "com.xyzxyz.desktoplyrics.action.SET_LYRICS_BACKGROUND_TRANSPARENCY"
+        const val ACTION_SET_BACKGROUND_SOLID_COLOR = "com.xyzxyz.desktoplyrics.action.SET_LYRICS_BACKGROUND_SOLID_COLOR"
+        const val ACTION_SET_WIDTH = "com.xyzxyz.desktoplyrics.action.SET_LYRICS_WIDTH"
+        const val ACTION_SET_HEIGHT = "com.xyzxyz.desktoplyrics.action.SET_LYRICS_HEIGHT"
+        const val ACTION_SET_SIZE_LOCKED = "com.xyzxyz.desktoplyrics.action.SET_LYRICS_SIZE_LOCKED"
+        const val ACTION_RESET_SIZE = "com.xyzxyz.desktoplyrics.action.RESET_LYRICS_SIZE"
+        const val ACTION_SET_FONT_SCALE = "com.xyzxyz.desktoplyrics.action.SET_LYRICS_FONT_SCALE"
+        const val ACTION_SET_LYRIC_COLOR = "com.xyzxyz.desktoplyrics.action.SET_LYRIC_COLOR"
+        const val ACTION_SET_LYRIC_OFFSET = "com.xyzxyz.desktoplyrics.action.SET_LYRIC_OFFSET"
+        const val ACTION_CLEAR_LYRIC_OFFSET_MEMORIES = "com.xyzxyz.desktoplyrics.action.CLEAR_LYRIC_OFFSET_MEMORIES"
+        const val ACTION_DELETE_LYRIC_OFFSET_MEMORY = "com.xyzxyz.desktoplyrics.action.DELETE_LYRIC_OFFSET_MEMORY"
+        const val ACTION_SET_TRANSLATION_MODE = "com.xyzxyz.desktoplyrics.action.SET_TRANSLATION_MODE"
+        const val ACTION_SET_AUTO_HIDE_ON_PAUSE = "com.xyzxyz.desktoplyrics.action.SET_AUTO_HIDE_ON_PAUSE"
+        const val ACTION_SET_DEFAULT_LYRIC_SOURCE = "com.xyzxyz.desktoplyrics.action.SET_DEFAULT_LYRIC_SOURCE"
+        const val ACTION_REFRESH_MATCHES = "com.xyzxyz.desktoplyrics.REFRESH_MATCHES"
         const val EXTRA_BACKGROUND_MODE = "background_mode"
+        const val EXTRA_BACKGROUND_TRANSPARENCY = "background_transparency"
+        const val EXTRA_BACKGROUND_SOLID_COLOR = "background_solid_color"
+        const val EXTRA_WIDTH_PX = "width_px"
+        const val EXTRA_HEIGHT_PX = "height_px"
+        const val EXTRA_SIZE_LOCKED = "size_locked"
         const val EXTRA_FONT_SCALE_PERCENT = "font_scale_percent"
         const val EXTRA_LYRIC_COLOR = "lyric_color"
         const val EXTRA_TARGET_COMPACT = "target_compact"
         const val EXTRA_LYRIC_OFFSET_MS = "lyric_offset_ms"
         const val EXTRA_LYRIC_OFFSET_MEMORY_KEY = "lyric_offset_memory_key"
         const val EXTRA_TRANSLATION_MODE = "translation_mode"
+        const val EXTRA_AUTO_HIDE_ON_PAUSE = "auto_hide_on_pause"
+        const val EXTRA_DEFAULT_LYRIC_SOURCE = "default_lyric_source"
+        const val EXTRA_FORCE_SHOW = "force_show"
         const val EXTRA_RUNNING = "running"
+        const val EXTRA_VISIBLE = "visible"
+        const val EXTRA_AUTO_HIDDEN_BY_PAUSE = "auto_hidden_by_pause"
         const val PREFS_NAME = "lyrics_overlay_prefs"
-        const val ACTION_SET_READING_OPTIONS = "com.tcrrry.desktoplyrics.SET_READING_OPTIONS"
+        const val ACTION_SET_READING_OPTIONS = "com.xyzxyz.desktoplyrics.SET_READING_OPTIONS"
         const val PREF_PRONUNCIATION_ENABLED = "pronunciation_enabled_v1"
         const val PREF_LYRIC_STROKE = "lyric_stroke_v1"
         const val PREF_LYRIC_STROKE_COMPACT = "lyric_stroke_compact_v1"
         const val PREF_BACKGROUND_MODE = "background_mode"
         const val PREF_BACKGROUND_MODE_COMPACT = "background_mode_compact_v1"
+        const val PREF_BACKGROUND_TRANSPARENCY = "background_transparency_v2"
+        const val PREF_BACKGROUND_TRANSPARENCY_COMPACT = "background_transparency_compact_v2"
+        const val PREF_BACKGROUND_SOLID_COLOR = "background_solid_color_v1"
+        const val PREF_BACKGROUND_SOLID_COLOR_COMPACT = "background_solid_color_compact_v1"
+        const val PREF_EXPANDED_WIDTH = "width"
+        const val PREF_EXPANDED_HEIGHT = "height"
+        const val PREF_COMPACT_WIDTH = "compact_width_v1"
+        const val PREF_COMPACT_HEIGHT = "compact_height_v3"
+        const val PREF_SIZE_LOCKED_EXPANDED = "size_locked_expanded_v1"
+        const val PREF_SIZE_LOCKED_COMPACT = "size_locked_compact_v1"
         const val PREF_FONT_SCALE_PERCENT = "font_scale_percent"
         const val PREF_FONT_SCALE_COMPACT_PERCENT = "font_scale_compact_percent_v1"
         const val PREF_LYRIC_COLOR = "lyric_color_v1"
@@ -1957,7 +2604,9 @@ class LyricsOverlayService : Service() {
         const val PREF_LYRIC_OFFSET_ENTRY_PREFIX = "lyric_offset_entry_v2:"
         const val PREF_LYRIC_OFFSET_INDEX = "lyric_offset_index_v2"
         const val PREF_TRANSLATION_MODE = "translation_mode_v1"
-        private const val PREF_COMPACT_WIDTH = "compact_width_v1"
+        const val PREF_AUTO_HIDE_ON_PAUSE = "auto_hide_on_pause_v1"
+        const val PREF_AUTO_OPEN_ON_LAUNCH = "auto_open_on_launch_v1"
+        const val PREF_DEFAULT_LYRIC_SOURCE = "default_lyric_source_v1"
         private const val PREF_EXPANDED_X = "expanded_x_v1"
         private const val PREF_EXPANDED_Y = "expanded_y_v1"
         private const val PREF_COMPACT_X = "compact_x_v1"
@@ -1967,7 +2616,16 @@ class LyricsOverlayService : Service() {
         const val BACKGROUND_LOW = "low"
         const val BACKGROUND_MEDIUM = "medium"
         const val BACKGROUND_HIGH = "high"
+        const val BACKGROUND_SOLID = "solid"
         const val BACKGROUND_DEFAULT = BACKGROUND_HIGH
+        const val BACKGROUND_TRANSPARENCY_MIN = 0
+        const val BACKGROUND_TRANSPARENCY_MAX = 100
+        const val BACKGROUND_TRANSPARENCY_DEFAULT = 0
+        const val BACKGROUND_SOLID_COLOR_DEFAULT = "#121212"
+        const val DEFAULT_SOURCE_AUTO = "auto"
+        const val SOURCE_QQ = "QQ音乐"
+        const val SOURCE_NETEASE = "网易云音乐"
+        const val SOURCE_LRCLIB = "LRCLIB"
         const val FONT_SCALE_MIN_PERCENT = 35
         const val FONT_SCALE_MAX_PERCENT = 150
         const val FONT_SCALE_DEFAULT_PERCENT = 100
@@ -1977,20 +2635,59 @@ class LyricsOverlayService : Service() {
         const val TRANSLATION_ORIGINAL = "original"
         const val TRANSLATION_BILINGUAL = "bilingual"
         const val TRANSLATION_TRANSLATED = "translated"
+        const val COMPACT_MAX_HEIGHT_DP = 160
+        const val EXPANDED_MIN_HEIGHT_DP = 180
+
+        private const val EDGE_LEFT = 1
+        private const val EDGE_RIGHT = 2
+        private const val EDGE_TOP = 4
+        private const val EDGE_BOTTOM = 8
 
         fun compactMinimumHeightDp(percent: Int): Int {
             val scale = percent.coerceIn(FONT_SCALE_MIN_PERCENT, FONT_SCALE_MAX_PERCENT) / 100f
-            return (9.5f + 34.5f * scale).roundToInt().coerceIn(32, 64)
+            return (9.5f + 34.5f * scale).roundToInt().coerceIn(48, 72)
         }
+
+        fun defaultExpandedWidthPx(screenWidthPx: Int, density: Float): Int {
+            val safeW = max(1, screenWidthPx)
+            return min((480f * density).roundToInt(), max((300f * density).roundToInt(), (safeW * 0.42f).roundToInt()))
+                .coerceAtMost(safeW)
+        }
+
+        fun defaultExpandedHeightPx(screenHeightPx: Int, density: Float): Int {
+            val safeH = max(1, screenHeightPx)
+            val maxH = max((EXPANDED_MIN_HEIGHT_DP * density).roundToInt(), safeH - (DISPLAY_EDGE_MARGIN_DP * density).roundToInt())
+            return min((520f * density).roundToInt(), max((320f * density).roundToInt(), (safeH * 0.72f).roundToInt()))
+                .coerceIn((EXPANDED_MIN_HEIGHT_DP * density).roundToInt().coerceAtMost(maxH), maxH)
+        }
+
+        fun defaultCompactWidthPx(screenWidthPx: Int, density: Float): Int {
+            val safeW = max(1, screenWidthPx)
+            return min((640f * density).roundToInt(), max((300f * density).roundToInt(), (safeW * 0.60f).roundToInt()))
+                .coerceAtMost(safeW)
+        }
+
+        fun defaultCompactHeightPx(fontScalePercent: Int, density: Float): Int {
+            val minH = (compactMinimumHeightDp(fontScalePercent) * density + 0.5f).roundToInt()
+            return max((56f * density).roundToInt(), minH)
+        }
+
         private const val LOG_TAG = "DesktopLyrics"
         private const val CHANNEL_ID = "lobsta_lyrics_overlay"
-        private const val COMPACT_MAX_HEIGHT_DP = 130
         private const val DISPLAY_EDGE_MARGIN_DP = 8
         private const val CLOSE_GUARD_AFTER_TOGGLE_MS = 650L
         private const val NOTIFICATION_ID = 4202
 
         @Volatile
         var isRunning: Boolean = false
+            private set
+
+        @Volatile
+        var isOverlayVisible: Boolean = false
+            private set
+
+        @Volatile
+        var isAutoHiddenByPause: Boolean = false
             private set
     }
 }

@@ -1,4 +1,4 @@
-package com.tcrrry.desktoplyrics
+package com.xyzxyz.desktoplyrics
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec

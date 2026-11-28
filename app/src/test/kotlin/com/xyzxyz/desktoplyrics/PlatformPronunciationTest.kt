@@ -1,4 +1,4 @@
-package com.tcrrry.desktoplyrics
+package com.xyzxyz.desktoplyrics
 
 import org.json.JSONObject
 import org.junit.Assert.*

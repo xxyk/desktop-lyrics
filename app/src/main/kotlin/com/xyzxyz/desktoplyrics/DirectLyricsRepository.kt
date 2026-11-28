@@ -1,4 +1,4 @@
-package com.tcrrry.desktoplyrics
+package com.xyzxyz.desktoplyrics
 
 import android.icu.text.Transliterator
 import android.util.Log
@@ -125,9 +125,10 @@ class DirectLyricsRepository {
         artist: String,
         album: String = "",
         expectedDurationMs: Long = 0L,
+        preferredSource: String = "auto",
         onPartial: (Result) -> Unit = {}
     ): Result {
-        val direct = resolveFromProviders(track, artist, expectedDurationMs)
+        val direct = resolveFromProviders(track, artist, expectedDurationMs, preferredSource = preferredSource)
         val current = (listOf(direct) + direct.alternatives).filter { isUsableLyrics(it.lyrics) }
         // A usable lyric is not proof that all providers found the correct identity.
         val incomplete = current.size < 3 || current.any(::needsEnrichment)
@@ -155,20 +156,22 @@ class DirectLyricsRepository {
         val retrySources = setOf("网易云音乐", "QQ音乐", "LRCLIB").filter { source ->
             current.none { it.source == source } || current.any { it.source == source && needsEnrichment(it) }
         }.toSet()
-        val retried = resolveFromProviders(identity.track, identity.artist, expectedDurationMs, retrySources)
+        val retried = resolveFromProviders(identity.track, identity.artist, expectedDurationMs, retrySources, preferredSource)
         val combined = (current + retried + retried.alternatives)
             .filter { isUsableLyrics(it.lyrics) }
-            .sortedByDescending(::qualityRank).distinctBy { it.source }
+            .sortedByDescending { qualityRank(it, preferredSource) }
+            .distinctBy { it.source }
         val best = combined.firstOrNull() ?: return direct
         return best.copy(alternatives = combined.drop(1).map { it.copy(alternatives = emptyList()) })
     }
 
     private fun resolveFromProviders(track: String, artist: String, expectedDurationMs: Long,
-                                     sources: Set<String> = setOf("网易云音乐", "QQ音乐", "LRCLIB")): Result {
+                                     sources: Set<String> = setOf("网易云音乐", "QQ音乐", "LRCLIB"),
+                                     preferredSource: String = "auto"): Result {
         val available = ConcurrentHashMap<String, Result>()
         val remember: (Result) -> Unit = { result ->
             available.compute(result.source) { _, previous ->
-                if (previous == null || qualityRank(result) > qualityRank(previous)) result else previous
+                if (previous == null || qualityRank(result, preferredSource) > qualityRank(previous, preferredSource)) result else previous
             }
         }
         val completion = ExecutorCompletionService<Result?>(executor)
@@ -215,10 +218,10 @@ class DirectLyricsRepository {
             futures.forEach { it.cancel(true) }
         }
         val ranked = (candidates + available.values.toList())
-            .sortedByDescending(::qualityRank)
+            .sortedByDescending { qualityRank(it, preferredSource) }
             .distinctBy { it.source }
             .distinctBy { "${it.source}\u0000${it.lyrics}" }
-            .sortedByDescending(::qualityRank)
+            .sortedByDescending { qualityRank(it, preferredSource) }
         val primary = ranked.firstOrNull() ?: return Result()
         return primary.copy(alternatives = ranked.drop(1))
     }
@@ -1096,9 +1099,14 @@ class DirectLyricsRepository {
             (Regex("[a-zA-Z\\u3040-\\u30ff\\uac00-\\ud7af]").containsMatchIn(result.lyrics) &&
                 coverage(result.lyrics, result.translatedLyrics) < 80))
 
-    private fun qualityRank(result: Result): Int {
+    internal fun qualityRank(result: Result, preferredSource: String = "auto"): Int {
         val confidenceBand = if (result.score >= EXACT_MATCH_SCORE) 2 else 1
+        val preferenceBonus = if (preferredSource != "auto" &&
+            result.source == preferredSource &&
+            result.score >= MIN_ACCEPTABLE_SCORE
+        ) 50_000 else 0
         return confidenceBand * 100_000 +
+        preferenceBonus +
         coverage(result.lyrics, result.translatedLyrics) * 200 +
         coverage(result.lyrics, result.wordLyrics) * 100 +
         coverage(result.lyrics, result.romanizedLyrics) * 50 +

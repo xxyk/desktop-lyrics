@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
+        android:name=".DesktopLyricsApp"
         android:allowBackup="true"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
@@ -27,12 +28,35 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".FullscreenLyricsActivity" android:exported="false"
+        <activity
+            android:name=".StartLyricsShortcutActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/shortcut_start_lyrics_label"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.DesktopLyrics.Translucent">
+            <intent-filter>
+                <action android:name="android.intent.action.CREATE_SHORTCUT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.xyzxyz.desktoplyrics.action.SHORTCUT_OPEN_LYRICS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".FullscreenLyricsActivity"
+            android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize" />
         <activity android:name=".TranslationSettingsActivity" android:exported="false" />
         <activity android:name=".ApiProfileManagerActivity" android:exported="false" />
         <activity android:name=".LyricOffsetMemoryActivity" android:exported="false" />
         <activity android:name=".LyricSourceManagerActivity" android:exported="false" />
+
         <service
             android:name=".MediaListenerService"
             android:exported="true"
@@ -43,7 +67,8 @@
             </intent-filter>
         </service>
 
-        <service android:name=".LyricsTileService"
+        <service
+            android:name=".LyricsTileService"
             android:exported="true"
             android:label="桌面歌词"
             android:icon="@drawable/ic_lyrics_tile"

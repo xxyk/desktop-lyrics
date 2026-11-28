@@ -1,4 +1,4 @@
-package com.tcrrry.desktoplyrics
+package com.xyzxyz.desktoplyrics
 
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification

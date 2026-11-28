@@ -1,4 +1,4 @@
-package com.tcrrry.desktoplyrics
+package com.xyzxyz.desktoplyrics
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -7,9 +7,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object UpdateChecker {
-    const val RELEASES_LATEST_URL = "https://github.com/tcrrry/desktop-lyrics/releases/latest"
+    const val RELEASES_LATEST_URL = "https://github.com/xxyk/desktop-lyrics/releases/latest"
     private const val LATEST_API_URL =
-        "https://api.github.com/repos/tcrrry/desktop-lyrics/releases/latest"
+        "https://api.github.com/repos/xxyk/desktop-lyrics/releases/latest"
 
     data class Release(
         val tag: String,
@@ -39,7 +39,7 @@ object UpdateChecker {
                 if (version.isBlank()) error("Release version is missing")
                 val apiUrl = json.optString("html_url")
                 val pageUrl = apiUrl.takeIf {
-                    it.startsWith("https://github.com/tcrrry/desktop-lyrics/releases/")
+                    it.startsWith("https://github.com/xxyk/desktop-lyrics/releases/")
                 } ?: RELEASES_LATEST_URL
                 Release(tag.ifBlank { "v$version" }, version, pageUrl, summarize(json.optString("body")))
             } finally {

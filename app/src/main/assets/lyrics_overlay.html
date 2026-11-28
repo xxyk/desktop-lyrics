@@ -17,6 +17,8 @@
       --compact-next-size:23px;
       --lyric-line-padding:12px;
       --lyric-rgb:255,255,255;
+      --bg-alpha:1;
+      --solid-bg-color:#121212;
       --muted: rgba(255,255,255,.62);
       --soft: rgba(255,255,255,.38);
     }
@@ -42,29 +44,45 @@
     #match-menu.visible .match-panel { transform:translateY(0) scale(1); }
     .match-panel h3 { margin:0; font-size:16px; font-weight:700; }
     .match-panel p { margin:0 0 5px; font-size:11px; line-height:1.6; color:rgba(255,255,255,.76); }
-    .match-panel button { width:100%; border:1px solid rgba(255,255,255,.18); border-radius:17px;
-      padding:12px 10px; color:inherit; font:inherit; font-size:12px; font-weight:600;
+    .match-panel button { width:100%; min-height:44px; border:1px solid rgba(255,255,255,.18); border-radius:17px;
+      padding:12px 14px; color:inherit; font:inherit; font-size:14px; font-weight:600;
       background:rgba(255,255,255,.12); transition:background .15s,transform .15s; }
     .match-panel button:first-of-type { color:#2b171b; background:linear-gradient(110deg,#fff1f3,#ff9dab); }
     .match-panel button:active { transform:scale(.97); }
-    html, body { width:100%; height:100%; margin:0; overflow:hidden; }
+    html, body { width:100%; height:100%; margin:0; overflow:hidden; background:transparent; }
     body {
       color:#fff;
       font-family: Inter, "SF Pro Display", "Noto Sans SC", system-ui, sans-serif;
-      background:#111217;
+      background:transparent;
       -webkit-font-smoothing:antialiased;
       user-select:none;
     }
+    #bg-stage {
+      position:fixed; inset:0; z-index:0; pointer-events:none; overflow:hidden;
+      border-radius:20px;
+      opacity:var(--bg-alpha, 1);
+      transition:opacity .25s ease;
+    }
+    body.compact #bg-stage { border-radius:18px; }
+    #solid-bg {
+      position:absolute; inset:0; display:none;
+      background:var(--solid-bg-color, #121212);
+    }
+    body.background-solid #solid-bg { display:block; }
     #fluid {
-      position:fixed; inset:0; width:100%; height:100%; z-index:0;
+      position:absolute; inset:0; width:100%; height:100%; z-index:0;
       display:none;
-      opacity:.78; transition:opacity 1.4s ease;
-      filter:saturate(1.28) contrast(1.08);
+      opacity:1; transition:opacity 1.4s ease, filter .35s ease;
+      filter:saturate(1.0) contrast(1.0);
     }
     body.background-medium #fluid,body.background-high #fluid { display:block; }
+    body.background-medium #fluid { filter:saturate(1.0) contrast(1.02) brightness(1.0); }
+    body.background-high #fluid { filter:saturate(1.52) contrast(1.16) brightness(.92); }
     #low-fluid {
-      position:fixed; inset:0; z-index:0; display:none; overflow:hidden;
-      background:#111217; contain:strict;
+      position:absolute; inset:0; z-index:0; display:none; overflow:hidden;
+      background:#1d2030; contain:strict;
+      opacity:1;
+      filter:saturate(.54) brightness(1.22) contrast(.88);
     }
     body.background-low #low-fluid { display:block; }
     .low-field {
@@ -107,7 +125,7 @@
       to { transform:translate3d(12%,-16%,0) scale(1.14); }
     }
     .shade {
-      position:fixed; inset:0; z-index:1; pointer-events:none;
+      position:absolute; inset:0; z-index:1; pointer-events:none;
       background:
         radial-gradient(circle at 50% -20%, rgba(255,255,255,.20), transparent 38%),
         linear-gradient(180deg, rgba(5,5,8,.10), rgba(5,5,8,.48));
@@ -116,9 +134,9 @@
     #app { position:relative; z-index:2; height:100%; padding:8px; }
     .surface {
       height:100%; overflow:hidden; border-radius:20px;
-      background:linear-gradient(145deg,rgba(255,255,255,.15),rgba(255,255,255,.07));
-      border:1px solid rgba(255,255,255,.17);
-      box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 20px 50px rgba(0,0,0,.22);
+      background:linear-gradient(145deg,rgba(255,255,255,calc(.15 * var(--bg-alpha, 1))),rgba(255,255,255,calc(.07 * var(--bg-alpha, 1))));
+      border:1px solid rgba(255,255,255,calc(.17 * var(--bg-alpha, 1)));
+      box-shadow:inset 0 1px 0 rgba(255,255,255,calc(.14 * var(--bg-alpha, 1))),0 20px 50px rgba(0,0,0,calc(.22 * var(--bg-alpha, 1)));
       backdrop-filter:blur(22px) saturate(1.25);
     }
     #waiting {
@@ -128,8 +146,8 @@
     .waiting-title { font-size:17px; font-weight:780; letter-spacing:-.02em; }
     .waiting-copy { margin-top:7px; max-width:235px; color:var(--muted); font-size:12px; line-height:1.55; }
     #player {
-      height:100%; padding:9px; display:grid; grid-template-rows:58px 24px 15px minmax(0,1fr);
-      gap:5px; opacity:0; transform:scale(.985); pointer-events:none;
+      height:100%; padding:10px; display:grid; grid-template-rows:58px 38px 32px minmax(0,1fr);
+      gap:6px; opacity:0; transform:scale(.985); pointer-events:none;
       transition:opacity .32s ease,transform .32s cubic-bezier(.22,.8,.25,1);
     }
     .media-column,.lyrics-column { display:contents; }
@@ -150,9 +168,9 @@
     body.playing .playing-ring { opacity:1; transform:scale(1); animation:ring 2s ease-in-out infinite; }
     @keyframes ring { 50% { border-color:rgba(255,255,255,.12); } }
     .meta-copy { min-width:0; }
-    .eyebrow { display:flex; min-width:0; align-items:center; gap:7px; margin-bottom:4px; padding-right:112px; overflow:hidden; color:rgba(255,255,255,.68); font-size:9px; font-weight:720; letter-spacing:.1em; text-transform:uppercase; }
+    .eyebrow { display:flex; min-width:0; align-items:center; gap:7px; margin-bottom:4px; padding-right:4px; overflow:hidden; color:rgba(255,255,255,.68); font-size:9px; font-weight:720; letter-spacing:.1em; text-transform:uppercase; }
     .dot { flex:0 0 auto; width:6px; height:6px; border-radius:99px; background:#a5a8b0; }
-    body.playing .dot { background:#fa2d48; box-shadow:0 0 9px rgba(250,45,72,.58); animation:pulse 1.7s ease-out infinite; }
+    body.playing .dot { background:#ff7b3a; box-shadow:0 0 9px rgba(255,123,58,.65); animation:pulse 1.7s ease-out infinite; }
     @keyframes pulse { 0%,100% { opacity:1; transform:scale(1); } 60% { opacity:.55; transform:scale(.78); } }
     #track { overflow:hidden; white-space:nowrap; font-size:17px; line-height:1.12; font-weight:830; letter-spacing:-.035em; text-shadow:none; }
     #state-viewport { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; }
@@ -168,50 +186,32 @@
       to { transform:translate3d(var(--marquee-shift,0px),0,0); }
     }
     .artist-row { min-width:0; margin-top:3px; }
-    #artist-viewport,.progress-time { font-family:inherit; color:var(--muted); font-size:11px; font-weight:560; line-height:normal; letter-spacing:normal; text-shadow:none; }
+    #artist-viewport,.progress-time { font-family:inherit; color:var(--muted); font-size:12px; font-weight:600; line-height:normal; letter-spacing:normal; text-shadow:none; }
     #artist-viewport { min-width:0; overflow:hidden; white-space:nowrap; }
     #artist { display:inline-block; min-width:100%; white-space:nowrap; will-change:transform; }
-    .transport-controls {
-      display:inline-flex; align-items:center; gap:5px; height:22px;
-    }
-    .transport-button {
-      display:grid; place-items:center; width:34px; height:22px; padding:0;
-      color:rgba(255,255,255,.9); background:rgba(255,255,255,.11);
-      border:1px solid rgba(255,255,255,.13); border-radius:99px; outline:none;
-      -webkit-tap-highlight-color:transparent; transition:background-color .14s ease,opacity .14s ease,transform .1s ease;
-    }
-    .transport-button svg { display:block; width:15px; height:15px; fill:currentColor; }
-    .transport-button:active:not(:disabled) { background:rgba(255,255,255,.18); transform:scale(.91); }
-    .transport-button:disabled { opacity:.28; }
-    .transport-button .pause-icon { display:none; }
-    .transport-button.is-pausing .play-icon { display:none; }
-    .transport-button.is-pausing .pause-icon { display:block; }
-    .transport-row { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:5px; min-width:0; }
-    .chips-viewport { min-width:0; height:22px; overflow:hidden; }
-    .chips-viewport.is-scrolling,.loop-marquee.marquee,
+    .chips-row { display:flex; align-items:center; min-width:0; max-width:100%; height:38px; overflow:hidden; }
+    .chips-viewport { flex:1 1 0%; min-width:0; max-width:100%; height:36px; overflow:hidden; display:flex; align-items:center; }
+    .loop-marquee.marquee,
     .compact-text-viewport.marquee,.compact-text-viewport.is-overflowing {
       -webkit-mask-image:linear-gradient(to right,transparent,#000 min(9px,12%),#000 calc(100% - min(9px,12%)),transparent);
       mask-image:linear-gradient(to right,transparent,#000 min(9px,12%),#000 calc(100% - min(9px,12%)),transparent);
     }
-    .chips-track { display:flex; width:max-content; height:22px; will-change:transform; }
-    .chips-track.marquee { animation:chipsMarquee var(--chips-duration,9s) linear infinite; }
-    @keyframes chipsMarquee { to { transform:translate3d(var(--chips-shift,0px),0,0); } }
-    .chips { display:flex; flex:0 0 auto; gap:5px; flex-wrap:nowrap; min-height:22px; }
-    .chips-copy { margin-left:28px; }
+    .chips-track { display:flex; min-width:0; max-width:100%; height:36px; align-items:center; overflow:hidden; }
+    .chips { display:flex; min-width:0; max-width:100%; align-items:center; min-height:36px; overflow:hidden; }
     .chip {
-      display:inline-flex; align-items:center; height:22px; padding:0 7px; border-radius:99px;
-      background:rgba(255,255,255,.11); border:1px solid rgba(255,255,255,.12);
-      color:rgba(255,255,255,.72); font-size:9px; font-weight:720; letter-spacing:.04em; white-space:nowrap;
+      display:inline-flex; align-items:center; justify-content:center; height:34px; padding:0 12px; border-radius:99px;
+      background:rgba(255,255,255,.13); border:1px solid rgba(255,255,255,.15);
+      color:rgba(255,255,255,.86); font-size:13px; font-weight:700; letter-spacing:.03em; white-space:nowrap;
     }
-    .volume-chip { padding:0 6px; justify-content:center; gap:3px; }
-    .volume-chip svg { width:12px; height:12px; fill:currentColor; }
     .source-chip {
-      cursor:pointer; max-width:130px; overflow:hidden; text-overflow:ellipsis;
+      cursor:pointer; flex:0 0 auto; width:112px; min-width:112px; max-width:112px;
+      min-height:36px; height:36px; padding:0 8px;
+      overflow:hidden; text-overflow:clip;
       outline:none; -webkit-tap-highlight-color:transparent;
       transition:background-color .16s ease,border-color .16s ease,transform .12s ease;
     }
     .source-chip:active {
-      background:rgba(255,255,255,.20); border-color:rgba(255,255,255,.22); transform:scale(.97);
+      background:rgba(255,255,255,.24); border-color:rgba(255,255,255,.28); transform:scale(.97);
     }
     .lyrics-viewport { position:relative; overflow:hidden; min-height:0; border-radius:14px; touch-action:none; }
     .lyrics-viewport {
@@ -267,7 +267,7 @@
       mask-image:linear-gradient(to bottom,transparent,#000 4%,#000 96%,transparent);
     }
     .compact-line {
-      position:absolute; left:0; right:0; top:0; height:100%; display:flex; flex-direction:column; justify-content:center; align-items:stretch; padding:0 4px 0 14px;
+      position:absolute; left:0; right:0; top:0; height:100%; display:flex; flex-direction:column; justify-content:center; align-items:stretch; padding:0 12px;
       overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
       color:rgb(var(--lyric-rgb)); font-size:var(--compact-font-size); line-height:1.15; font-weight:840; letter-spacing:-.035em;
       text-shadow:none;
@@ -279,7 +279,7 @@
     .compact-line.no-transition { transition:none; }
     .compact-line-text { display:block; width:100%; min-width:0; overflow:hidden; white-space:nowrap; }
     .compact-next-line { display:none; width:100%; min-width:0; overflow:hidden; white-space:nowrap; color:rgba(var(--lyric-rgb),.52); font-size:var(--compact-next-size); line-height:1.15; font-weight:680; }
-    .compact-scroll-text { display:inline-block; min-width:100%; will-change:transform; }
+    .compact-scroll-text { display:inline-block; white-space:nowrap; will-change:transform; }
     .compact-word {
       color:transparent; background:linear-gradient(90deg,rgb(var(--lyric-rgb)) 0 var(--word-fill,0%),rgba(var(--lyric-rgb),.38) var(--word-fill,0%) 100%);
       background-clip:text; -webkit-background-clip:text;
@@ -301,13 +301,13 @@
     }
     body.compact.compact-three .compact-pronunciation { display:block; }
     .footer {
-      display:grid; grid-template-columns:minmax(30px,auto) minmax(0,1fr) minmax(30px,auto);
-      align-items:center; column-gap:8px; padding:0 1px;
+      display:grid; grid-template-columns:minmax(40px,auto) minmax(0,1fr) minmax(40px,auto);
+      align-items:center; column-gap:10px; padding:0 2px; height:32px;
     }
-    .progress-shell { position:relative; height:15px; overflow:hidden; border-radius:999px; background:transparent; touch-action:none; }
-    .progress-shell::before { content:""; position:absolute; left:0; right:0; top:4.5px; height:6px; border-radius:999px; background:rgba(255,255,255,.22); }
+    .progress-shell { position:relative; height:32px; overflow:hidden; border-radius:999px; background:transparent; touch-action:none; cursor:pointer; }
+    .progress-shell::before { content:""; position:absolute; left:0; right:0; top:12px; height:8px; border-radius:999px; background:rgba(255,255,255,.22); }
     #progress {
-      position:absolute; left:0; top:4.5px; width:0; height:6px; border-radius:999px; background:#fff;
+      position:absolute; left:0; top:12px; width:0; height:8px; border-radius:999px; background:#fff;
       transition:width .1s linear;
     }
     .progress-shell.seeking #progress { transition:none; }
@@ -315,32 +315,35 @@
       font-variant-numeric:tabular-nums; white-space:nowrap;
     }
     .progress-time.total { text-align:right; }
-    body.paused #fluid { opacity:.52; }
-    body.background-transparent { background:transparent; }
-    body.background-transparent #fluid,
-    body.background-transparent #low-fluid,
-    body.background-transparent .shade { display:none; }
-    body.background-transparent .surface {
+    body.paused #fluid { opacity:.75; }
+    body.background-transparent #bg-stage,
+    body.bg-fully-transparent #bg-stage { display:none; }
+    body.background-transparent .surface,
+    body.bg-fully-transparent .surface {
       border-color:transparent; box-shadow:none; background:transparent;
       backdrop-filter:none; -webkit-backdrop-filter:none;
     }
     body.background-transparent .lyrics-viewport::before,
-    body.background-transparent .lyrics-viewport::after { display:none; }
-    body.background-low .shade { backdrop-filter:none; -webkit-backdrop-filter:none; }
-    body.background-low .surface { backdrop-filter:none; -webkit-backdrop-filter:none; }
-    body.compact #app { padding:0 14px 0 0; }
+    body.background-transparent .lyrics-viewport::after,
+    body.bg-fully-transparent .lyrics-viewport::before,
+    body.bg-fully-transparent .lyrics-viewport::after { display:none; }
+    body.background-low .shade { backdrop-filter:none; -webkit-backdrop-filter:none; opacity:.35; }
+    body.background-low .surface,
+    body.background-solid .surface { backdrop-filter:none; -webkit-backdrop-filter:none; }
+    body.background-solid .shade { display:none; }
+    body.compact #app { padding:0 6px; }
     body.compact .surface {
       border:0; border-radius:0; box-shadow:none; background:transparent;
       backdrop-filter:none; -webkit-backdrop-filter:none;
     }
     body.compact #player { padding:0; gap:0; grid-template-rows:minmax(0,1fr); }
-    body.compact .metadata,body.compact .transport-row,body.compact .footer { display:none; }
+    body.compact .metadata,body.compact .chips-row,body.compact .footer { display:none; }
     body.compact .lyrics-viewport { display:none; }
     body.compact .compact-lyric { display:block; }
     body.horizontal-layout:not(.compact) #player {
-      grid-template-columns:minmax(78px,2.5fr) minmax(0,7.5fr);
+      grid-template-columns:minmax(96px,2.7fr) minmax(0,7.3fr);
       grid-template-rows:minmax(0,1fr);
-      gap:8px;
+      gap:10px;
     }
     body.horizontal-layout:not(.compact) .lyrics-column {
       grid-column:2;
@@ -354,8 +357,8 @@
       grid-column:1;
       grid-row:1;
       display:grid;
-      grid-template-rows:minmax(0,1fr) 51px 15px;
-      gap:5px;
+      grid-template-rows:minmax(0,1fr) 38px 32px;
+      gap:6px;
       min-width:0;
       min-height:0;
     }
@@ -369,33 +372,33 @@
     body.horizontal-layout:not(.compact) .cover-wrap { width:68px; height:68px; border-radius:15px; }
     body.horizontal-layout:not(.compact) .meta-copy { width:100%; text-align:center; }
     body.horizontal-layout:not(.compact) .eyebrow { justify-content:center; padding-right:0; }
-    body.horizontal-layout:not(.compact) .transport-row {
-      grid-template-columns:minmax(0,1fr);
-      grid-template-rows:24px 22px;
-      gap:5px;
+    body.horizontal-layout:not(.compact) .chips-row {
+      display:flex; justify-content:center;
     }
-    body.horizontal-layout:not(.compact) .transport-controls { justify-self:center; }
-    body.horizontal-layout:not(.compact) .chips-viewport { width:100%; }
-    body.horizontal-layout:not(.compact) .footer { column-gap:4px; }
+    body.horizontal-layout:not(.compact) .chips-viewport { width:100%; justify-content:center; }
+    body.horizontal-layout:not(.compact) .footer { column-gap:6px; }
     @media (max-width:170px) {
       body:not(.compact) #player { padding-left:7px; padding-right:7px; }
       body:not(.compact) .metadata { grid-template-columns:minmax(0,1fr); }
       body:not(.compact) .cover-wrap { display:none; }
-      body:not(.compact) .eyebrow { padding-right:112px; }
+      body:not(.compact) .eyebrow { padding-right:4px; }
     }
   </style>
 </head>
 <body class="background-transparent">
-  <canvas id="fluid"></canvas>
-  <div id="low-fluid" aria-hidden="true">
-    <div class="low-field low-field-a active">
-      <i class="low-blob one"></i><i class="low-blob two"></i><i class="low-blob three"></i>
+  <div id="bg-stage" aria-hidden="true">
+    <div id="solid-bg"></div>
+    <canvas id="fluid"></canvas>
+    <div id="low-fluid">
+      <div class="low-field low-field-a active">
+        <i class="low-blob one"></i><i class="low-blob two"></i><i class="low-blob three"></i>
+      </div>
+      <div class="low-field low-field-b">
+        <i class="low-blob one"></i><i class="low-blob two"></i><i class="low-blob three"></i>
+      </div>
     </div>
-    <div class="low-field low-field-b">
-      <i class="low-blob one"></i><i class="low-blob two"></i><i class="low-blob three"></i>
-    </div>
+    <div class="shade"></div>
   </div>
-  <div class="shade"></div>
   <div id="app">
     <section class="surface">
       <div id="waiting">
@@ -417,28 +420,11 @@
               </div>
             </div>
           </header>
-          <div class="transport-row">
-            <div class="transport-controls" aria-label="播放控制">
-              <button class="transport-button" id="previous-button" type="button" title="上一首" aria-label="上一首">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 5.2a1 1 0 0 1 1 1v4.24l8.37-5.12A1.4 1.4 0 0 1 18 6.52v10.96a1.4 1.4 0 0 1-2.13 1.2L7.5 13.56v4.24a1 1 0 1 1-2 0V6.2a1 1 0 0 1 1-1Z"/></svg>
-              </button>
-              <button class="transport-button" id="play-pause-button" type="button" title="播放" aria-label="播放">
-                <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.1 5.25a1.3 1.3 0 0 1 1.98-1.1l10.04 6.75a1.32 1.32 0 0 1 0 2.2L10.08 19.85a1.3 1.3 0 0 1-1.98-1.1V5.25Z"/></svg>
-                <svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 4.5A1.2 1.2 0 0 1 8.4 3.3h1.2a1.2 1.2 0 0 1 1.2 1.2v15a1.2 1.2 0 0 1-1.2 1.2H8.4a1.2 1.2 0 0 1-1.2-1.2v-15Zm6 0a1.2 1.2 0 0 1 1.2-1.2h1.2a1.2 1.2 0 0 1 1.2 1.2v15a1.2 1.2 0 0 1-1.2 1.2h-1.2a1.2 1.2 0 0 1-1.2-1.2v-15Z"/></svg>
-              </button>
-              <button class="transport-button" id="next-button" type="button" title="下一首" aria-label="下一首">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 5.2a1 1 0 0 0-1 1v4.24L8.13 5.32A1.4 1.4 0 0 0 6 6.52v10.96a1.4 1.4 0 0 0 2.13 1.2l8.37-5.12v4.24a1 1 0 1 0 2 0V6.2a1 1 0 0 0-1-1Z"/></svg>
-              </button>
-            </div>
+          <div class="chips-row">
             <div class="chips-viewport" id="chips-viewport">
               <div class="chips-track" id="chips-track">
                 <div class="chips" id="chips-primary">
-                  <span class="chip volume-chip" id="volume-chip" title="音量">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.1h3.16l4.25-3.7a1 1 0 0 1 1.65.76v11.68a1 1 0 0 1-1.65.76l-4.25-3.7H4.5a1.5 1.5 0 0 1-1.5-1.5v-2.8a1.5 1.5 0 0 1 1.5-1.5Zm12.05-.82a1 1 0 0 1 1.41.08 5.5 5.5 0 0 1 0 7.28 1 1 0 1 1-1.49-1.33 3.5 3.5 0 0 0 0-4.62 1 1 0 0 1 .08-1.41Zm2.8-2.42a1 1 0 0 1 1.41.08 9.2 9.2 0 0 1 0 12.12 1 1 0 0 1-1.49-1.34 7.2 7.2 0 0 0 0-9.44 1 1 0 0 1 .08-1.42Z"/></svg>
-                    <span id="volume-value">--%</span>
-                  </span>
                   <span class="chip source-chip" id="source-chip" title="点击切换歌词源">歌词源</span>
-                  <span class="chip" id="supplement-chip" style="display:none" title="补充翻译设置"></span>
                 </div>
               </div>
             </div>
@@ -467,11 +453,14 @@
       waitingCopy: $('waiting-copy'), trackBox: $('track'), track: $('track-text'), artistBox: $('artist-viewport'), artist: $('artist'), cover: $('cover'),
       stateBox: $('state-viewport'), state: $('state-label'), lyrics: $('lyrics'), viewport: $('lyrics-viewport'),
       progressShell: $('progress-shell'), progress: $('progress'), current: $('current-time'), duration: $('duration-time'),
-      volume: $('volume-chip'), volumeValue: $('volume-value'), source: $('source-chip'), compactLyric: $('compact-lyric'),
-      previous: $('previous-button'), playPause: $('play-pause-button'), next: $('next-button'),
+      source: $('source-chip'), compactLyric: $('compact-lyric'),
       chipsViewport: $('chips-viewport'), chipsTrack: $('chips-track'), chipsPrimary: $('chips-primary')
     };
     let backgroundMode = 'transparent';
+    let backgroundTransparency = 0;
+    let solidBackgroundColor = '#121212';
+    let overlayHidden = false;
+    let defaultLyricSource = 'auto';
     let lyricFontScale=1;
     let translationMode='bilingual';
     let pronunciationEnabled=false;
@@ -479,7 +468,7 @@
       hasSession:false, track:'', artist:'', album:'', state:'paused', positionMs:0,
       durationMs:0, speed:0, receivedAt:performance.now(), key:'', lyrics:[], active:-1,
       cover:'', coverIsNative:false, requestId:0, abort:null, lyricOffsetMs:0,
-      candidates:[], candidateIndex:0, canPlay:false, canPause:false, canPrevious:false, canNext:false, canSeek:false
+      candidates:[], candidateIndex:0, canSeek:false
     };
     let manualLyricsScroll=false,lyricsTranslateY=0,manualReturnTimer=0;
     let plainResumeStartedAt=0,plainResumeFrom=0;
@@ -497,7 +486,6 @@
     let supplementWindowEnd=-1;
     let supplementPrefetchRemaining=4;
     const LYRICS_CACHE_SCHEMA=4;
-    const supplementChip=$('supplement-chip');
 
     function requestSupplement(reset=true) {
       clearTimeout(supplementRequestTimer);
@@ -505,7 +493,6 @@
       if(reset){
         supplementWindowEnd=-1;
         supplementInFlight=false;
-        supplementChip.style.display='none';
         ++supplementEpoch;
         if(window.LobstaNativeLyrics&&window.LobstaNativeLyrics.cancelSupplement)window.LobstaNativeLyrics.cancelSupplement();
       }
@@ -532,9 +519,6 @@
         const line=playback.lyrics[id];
         if(line&&!line.translation&&!line.supplement&&line.text.trim())missing.push({id,text:line.text});
       }
-      const translated=playback.lyrics.find(line=>line.supplement);
-      if(translated){supplementChip.textContent=translated.supplement;supplementChip.style.display='inline-flex';}
-      updateInfoMarquee();
       if(!missing.length)return;
       const epoch=++supplementEpoch;
       if(missing.length&&window.LobstaNativeLyrics&&window.LobstaNativeLyrics.translateMissing){
@@ -551,13 +535,8 @@
     function receiveSupplement(epoch,data) {
       if(epoch!==supplementEpoch||currentHasOfficialTranslation||!data)return;
       if(data.status){
-        const any=playback.lyrics.find(line=>line.supplement);
         const failed=data.status==='error';
         if(data.status==='done'||failed) supplementInFlight=false;
-        supplementChip.style.display=any||failed?'inline-flex':'none';
-        supplementChip.textContent=failed?'翻译失败':any?any.supplement:'';
-        supplementChip.title=data.message||'补充翻译设置';
-        updateInfoMarquee();
         if(data.status==='done')maybePrefetchSupplement();
         return;
       }
@@ -565,9 +544,6 @@
       if(!line||line.translation||!data.text)return;
       line.translation=data.text;
       line.supplement=data.source;
-      supplementChip.textContent=data.source;
-      supplementChip.style.display='inline-flex';
-      supplementChip.title=data.source==='AI 译'?'由自定义 API 补充':'由离线语言包补充';
       const node=ui.lyrics.children[data.id];
       if(node)node.innerHTML=lineHtml(line);
       if(!lyricsTrackingSuspended){
@@ -688,6 +664,13 @@
       return pronunciation+'<span class="line-original">'+original+'</span>'+translation;
     }
 
+    function fallbackTrackDisplay() {
+      const t = String(playback.track || '').trim();
+      const a = String(playback.artist || '').trim();
+      if (t && a) return t + ' - ' + a;
+      return t || a || '暂无歌词';
+    }
+
     function renderLyrics(lines, message) {
       const relayoutEpoch=++lyricsRelayoutEpoch;
       lyricsTrackingSuspended=true;
@@ -696,10 +679,11 @@
       playback.lyrics = lines || [];
       playback.active = -1;
       if (!playback.lyrics.length) {
+        const emptyText = message || fallbackTrackDisplay();
         ui.lyrics.classList.remove('plain-mode','plain-scrolling');
-        ui.lyrics.innerHTML = '<div class="line empty">' + escapeHtml(message || '暂无歌词') + '</div>';
+        ui.lyrics.innerHTML = '<div class="line empty">' + escapeHtml(emptyText) + '</div>';
         ui.lyrics.style.transform = 'translateY(0)';
-        setCompactLyric(message || '暂无歌词', false);
+        setCompactLyric(emptyText, false);
         requestAnimationFrame(()=>requestAnimationFrame(()=>{
           if(relayoutEpoch!==lyricsRelayoutEpoch)return;
           lyricsTrackingSuspended=false;
@@ -763,6 +747,8 @@
         viewport.style.removeProperty('--compact-shift');
         viewport.style.removeProperty('--compact-duration');
         viewport.style.removeProperty('--compact-delay');
+        const content = viewport.querySelector('.compact-scroll-text');
+        if (content && viewport.dataset.wordTimed !== '1') content.style.transform = '';
       });
       compactMarqueeFrame = requestAnimationFrame(() => {
         compactMarqueeFrame = 0;
@@ -772,7 +758,8 @@
           if (viewport.classList.contains('compact-next-line')&&viewport.dataset.translation!=='1') return;
           if (viewport.dataset.wordTimed==='1') return;
           const content = viewport.querySelector('.compact-scroll-text');
-          const overflow = Math.ceil(content.scrollWidth - viewport.clientWidth);
+          const contentWidth = Math.ceil(content.getBoundingClientRect().width || content.scrollWidth);
+          const overflow = Math.ceil(contentWidth - viewport.clientWidth);
           if (overflow <= 4) return;
           const requestedDelay = Math.max(0, Number(viewport.dataset.requestedDelay || 0));
           const timeBudget = Number(viewport.dataset.timeBudget || 0);
@@ -795,7 +782,7 @@
     }
 
     function setCompactLyric(text, animate, followingText, currentTimeBudget, timedLine, secondaryIsTranslation) {
-      const value = String(text || '暂无歌词');
+      const value = String(text || fallbackTrackDisplay());
       const following = String(followingText || '').trim();
       const reading=pronunciationEnabled&&timedLine?String(timedLine.pronunciation||'').trim():'';
       const timingKey=timedLine&&Array.isArray(timedLine.words)&&timedLine.words.length?String(timedLine.t):'';
@@ -1201,8 +1188,9 @@
       if(!viewport||!content||!viewport.clientWidth)return;
       const followKey=String(line.t)+'\u0000'+line.text;
       const viewportWidth=viewport.clientWidth;
-      const contentWidth=content.scrollWidth;
-      viewport.classList.toggle('is-overflowing',contentWidth>viewportWidth+4);
+      const contentWidth=Math.ceil(content.getBoundingClientRect().width || content.scrollWidth);
+      const isOverflowing=contentWidth>viewportWidth+4;
+      viewport.classList.toggle('is-overflowing',isOverflowing);
       const layoutChanged=Math.abs(compactWordFollow.width-viewportWidth)>1||
         Math.abs(compactWordFollow.contentWidth-contentWidth)>1;
       if(compactWordFollow.key!==followKey||layoutChanged){
@@ -1237,6 +1225,12 @@
         }
         if(start<=smoothPosition)activeIndex=index;
       });
+      if(!isOverflowing){
+        compactWordFollow.shift=0;
+        compactWordFollow.target=0;
+        content.style.transform='none';
+        return;
+      }
       const activeWord=line.words[activeIndex];
       const activeSpan=spans[activeIndex];
       if(!activeWord||!activeSpan)return;
@@ -1346,10 +1340,20 @@
         if (isUsableLyricPayload(data.lyrics)) {
           saveLyrics(key,data);
           applyResolved(data,key,requestId);
-        } else if (!cached) renderLyrics([], '暂未匹配到歌词');
+        } else if (!cached) {
+          ui.source.textContent='未找到歌词';
+          ui.source.title='未找到歌词';
+          updateInfoMarquee(true);
+          renderLyrics([], fallbackTrackDisplay());
+        }
       } catch (error) {
         if (error && error.name === 'AbortError') return;
-        if (!cached && key === playback.key) renderLyrics([], '歌词网络暂不可用');
+        if (!cached && key === playback.key) {
+          ui.source.textContent='未找到歌词';
+          ui.source.title='歌词网络暂不可用';
+          updateInfoMarquee(true);
+          renderLyrics([], fallbackTrackDisplay());
+        }
       }
     }
 
@@ -1370,7 +1374,10 @@
         saveLyrics(playback.key, data);
         applyResolved(data, playback.key, requestId);
       } else if (!cachedLyrics(playback.key)) {
-        renderLyrics([], '暂未匹配到歌词');
+        ui.source.textContent='未找到歌词';
+        ui.source.title='未找到歌词';
+        updateInfoMarquee(true);
+        renderLyrics([], fallbackTrackDisplay());
       }
     }
 
@@ -1407,6 +1414,10 @@
     }
 
     function preferredCandidateIndex() {
+      if (defaultLyricSource && defaultLyricSource !== 'auto') {
+        const preferred = playback.candidates.findIndex(c => c && c.source === defaultLyricSource);
+        if (preferred >= 0) return preferred;
+      }
       let best=0;
       playback.candidates.forEach((candidate,index)=>{
         if(candidateQuality(candidate)>candidateQuality(playback.candidates[best]))best=index;
@@ -1440,7 +1451,13 @@
     }
 
     function applyCandidate(index) {
-      if(!playback.candidates.length){renderLyrics([],'暂未匹配到歌词');return;}
+      if(!playback.candidates.length){
+        ui.source.textContent='未找到歌词';
+        ui.source.title='未找到歌词';
+        updateInfoMarquee(true);
+        renderLyrics([],fallbackTrackDisplay());
+        return;
+      }
       const normalized=((Number(index)||0)%playback.candidates.length+playback.candidates.length)%playback.candidates.length;
       playback.candidateIndex=normalized;
       const data=playback.candidates[normalized];
@@ -1458,13 +1475,11 @@
       const plainMode=!wordTimed.length&&!lineTimed.length;
       const base=wordTimed.length?wordTimed:(lineTimed.length?lineTimed:plainLyrics(data.lyrics));
       ui.lyrics.classList.toggle('plain-mode',plainMode);
-      renderLyrics(attachTranslations(attachTranslations(base,data.translatedLyrics),data.romanizedLyrics,"pronunciation"),data.lyrics?'':'暂未匹配到歌词');
+      renderLyrics(attachTranslations(attachTranslations(base,data.translatedLyrics),data.romanizedLyrics,"pronunciation"),data.lyrics?'':fallbackTrackDisplay());
       if((!playback.durationMs||playback.durationMs<1000)&&Number(data.duration)>0)playback.durationMs=Number(data.duration);
       if(data.cover)setCover(data.cover,false);
-      const capabilities=(wordTimed.length?' · 逐字':'')+(plainMode?' · 无时间轴':'')+(currentHasOfficialTranslation?' · 译':'')+(parseLrc(data.romanizedLyrics).length?' · 音':'');
-      ui.source.textContent=(data.source||'歌词源')+capabilities+(playback.candidates.length>1?' ▾':'');
+      ui.source.textContent=data.source||'歌词源';
       ui.source.title=playback.candidates.length>1?'点击切换歌词源':'当前歌词源';
-      updateInfoMarquee(true);
       requestSupplement();
     }
 
@@ -1577,66 +1592,9 @@
         if(sourceClickTimer){clearTimeout(sourceClickTimer);sourceClickTimer=0;rematchCurrentSource();}
         else sourceClickTimer=setTimeout(()=>{sourceClickTimer=0;cycleLyricsSource();},250);
       }
-      if (event.target.closest('[data-supplement]')||event.target.id==='supplement-chip') {
-        if(window.LobstaNativeLyrics&&window.LobstaNativeLyrics.supplementSettings)window.LobstaNativeLyrics.supplementSettings();
-      }
     });
-    supplementChip.dataset.supplement='1';
 
-    function sendMediaCommand(command) {
-      if (!window.LobstaNativeLyrics || !window.LobstaNativeLyrics.mediaCommand) return;
-      try { window.LobstaNativeLyrics.mediaCommand(command); } catch (_) {}
-    }
-
-    ui.previous.addEventListener('click', () => sendMediaCommand('previous'));
-    ui.playPause.addEventListener('click', () => {
-      sendMediaCommand(playback.state === 'playing' || playback.state === 'buffering' ? 'pause' : 'play');
-    });
-    ui.next.addEventListener('click', () => sendMediaCommand('next'));
-
-    function updateTransportControls() {
-      const pausing = playback.state === 'playing' || playback.state === 'buffering';
-      ui.previous.disabled = !playback.canPrevious;
-      ui.next.disabled = !playback.canNext;
-      ui.playPause.disabled = pausing ? !playback.canPause : !playback.canPlay;
-      ui.playPause.classList.toggle('is-pausing', pausing);
-      ui.playPause.title = pausing ? '暂停' : '播放';
-      ui.playPause.setAttribute('aria-label', pausing ? '暂停' : '播放');
-    }
-
-    let infoMarqueeFrame=0,infoMarqueeSignature='',infoMarqueeWidth=-1;
-    function updateInfoMarquee(force=false) {
-      const viewport=ui.chipsViewport,track=ui.chipsTrack,primary=ui.chipsPrimary;
-      if(!viewport||!track||!primary)return;
-      const signature=[ui.volume.title,ui.source.textContent,ui.source.title,supplementChip.textContent,supplementChip.style.display].join('\u0000');
-      const viewportWidth=viewport.clientWidth;
-      if(!force&&signature===infoMarqueeSignature&&viewportWidth===infoMarqueeWidth)return;
-      infoMarqueeSignature=signature;
-      infoMarqueeWidth=viewportWidth;
-      if(infoMarqueeFrame)cancelAnimationFrame(infoMarqueeFrame);
-      track.classList.remove('marquee');
-      viewport.classList.remove('is-scrolling');
-      track.style.removeProperty('--chips-shift');
-      track.style.removeProperty('--chips-duration');
-      track.querySelectorAll('.chips-copy').forEach(node=>node.remove());
-      infoMarqueeFrame=requestAnimationFrame(()=>{
-        infoMarqueeFrame=0;
-        if(!viewport.clientWidth)return;
-        const primaryWidth=Math.ceil(primary.getBoundingClientRect().width);
-        if(primaryWidth<=viewport.clientWidth+3)return;
-        viewport.classList.add('is-scrolling');
-        const copy=primary.cloneNode(true);
-        copy.removeAttribute('id');
-        copy.classList.add('chips-copy');
-        copy.setAttribute('aria-hidden','true');
-        copy.querySelectorAll('[id]').forEach(node=>node.removeAttribute('id'));
-        track.appendChild(copy);
-        const cycleDistance=primaryWidth+28;
-        track.style.setProperty('--chips-shift',-cycleDistance+'px');
-        track.style.setProperty('--chips-duration',Math.min(22,Math.max(7,cycleDistance/25))+'s');
-        track.classList.add('marquee');
-      });
-    }
+    function updateInfoMarquee() {}
 
     function setCover(source, isNative) {
       if (!source) return;
@@ -1790,17 +1748,12 @@
       playback.positionMs = Number(data.positionMs || 0);
       playback.durationMs = Number(data.durationMs || 0);
       playback.speed = playback.state === 'playing' ? Number(data.speed || 1) : 0;
-      playback.canPlay = !!data.canPlay;
-      playback.canPause = !!data.canPause;
-      playback.canPrevious = !!data.canPrevious;
-      playback.canNext = !!data.canNext;
       playback.canSeek = !!data.canSeek;
       playback.receivedAt = performance.now();
 
       document.body.classList.add('has-session');
       document.body.classList.toggle('playing', playback.state === 'playing');
       document.body.classList.toggle('paused', playback.state !== 'playing');
-      updateTransportControls();
       const stateText = playback.state === 'playing' ? '正在播放 · 本地实时' : playback.state === 'buffering' ? '正在缓冲' : '已暂停';
       if (ui.state.textContent !== stateText) {
         ui.state.textContent = stateText;
@@ -1815,16 +1768,10 @@
         ui.artist.textContent=artistText;
         updateHeaderMarquees();
       }
-      const volumeText='音量 '+Math.max(0,Math.min(100,Number(data.volumePct||0)))+'%';
-      ui.volume.title=volumeText;
-      ui.volume.setAttribute('aria-label',volumeText);
-      ui.volumeValue.textContent=volumeText.slice(3);
-      updateInfoMarquee();
 
       if (changed) {
         supplementEpoch++;
         if(window.LobstaNativeLyrics&&window.LobstaNativeLyrics.cancelSupplement)window.LobstaNativeLyrics.cancelSupplement();
-        supplementChip.style.display='none';
         playback.key = key;
         automaticCandidates=[];
         playback.requestId++;
@@ -2003,13 +1950,38 @@
         recenterAfterLayout();
       },
       setBackgroundMode(value) {
-        backgroundMode = value === 'high' ? 'high' : value === 'medium' ? 'medium' : value === 'low' ? 'low' : 'transparent';
+        backgroundMode = value === 'high' ? 'high' : value === 'medium' ? 'medium' : value === 'low' ? 'low' : value === 'solid' ? 'solid' : 'transparent';
         document.body.classList.toggle('background-transparent', backgroundMode === 'transparent');
         document.body.classList.toggle('background-low', backgroundMode === 'low');
         document.body.classList.toggle('background-medium', backgroundMode === 'medium');
         document.body.classList.toggle('background-high', backgroundMode === 'high');
-        if(backgroundMode==='medium'||backgroundMode==='high')ensureFluidRenderer();
+        document.body.classList.toggle('background-solid', backgroundMode === 'solid');
+        if(!overlayHidden&&(backgroundMode==='medium'||backgroundMode==='high'))ensureFluidRenderer();
         else if(fluidRenderer)fluidRenderer.stop();
+      },
+      setBackgroundTransparency(percent) {
+        const value = Math.max(0, Math.min(100, Number(percent)));
+        backgroundTransparency = Number.isFinite(value) ? value : 0;
+        const alpha = (100 - backgroundTransparency) / 100;
+        document.documentElement.style.setProperty('--bg-alpha', alpha.toFixed(3));
+        document.body.classList.toggle('bg-fully-transparent', backgroundTransparency >= 100);
+      },
+      setSolidBackgroundColor(hex) {
+        const normalized = String(hex || '').trim().toUpperCase();
+        if (!/^#[0-9A-F]{6}$/.test(normalized)) return;
+        solidBackgroundColor = normalized;
+        document.documentElement.style.setProperty('--solid-bg-color', normalized);
+      },
+      setOverlayHidden(hidden) {
+        overlayHidden = !!hidden;
+        if (!overlayHidden && (backgroundMode === 'medium' || backgroundMode === 'high')) ensureFluidRenderer();
+        else if (fluidRenderer) fluidRenderer.stop();
+      },
+      setDefaultLyricSource(source) {
+        const allowed = ['auto', 'QQ音乐', '网易云音乐', 'LRCLIB'];
+        defaultLyricSource = allowed.includes(source) ? source : 'auto';
+        manualSourceKey = '';
+        if (playback.candidates.length) applyCandidate(preferredCandidateIndex());
       }
     };
 
@@ -2099,7 +2071,7 @@
       addEventListener('resize',resize);resize();const started=performance.now();
       let drawRequest=0,drawTimer=0;
       function scheduleDraw(){
-        if(backgroundMode!=='medium'&&backgroundMode!=='high')return;
+        if(overlayHidden||(backgroundMode!=='medium'&&backgroundMode!=='high'))return;
         const playing=playback.state==='playing';
         const targetFps=backgroundMode==='medium'?(playing?30:8):(playing?0:15);
         if(targetFps===0){drawRequest=requestAnimationFrame(draw);return;}
@@ -2107,14 +2079,14 @@
       }
       function draw(now){
         drawRequest=0;
-        if(backgroundMode!=='medium'&&backgroundMode!=='high')return;
+        if(overlayHidden||(backgroundMode!=='medium'&&backgroundMode!=='high'))return;
         gl.uniform1f(time,(now-started)/1000);
         gl.uniform3fv(colors,new Float32Array(fluidPalette.flat()));
         gl.drawArrays(gl.TRIANGLES,0,6);
         scheduleDraw();
       }
       fluidRenderer={
-        start(){if(!drawRequest&&!drawTimer&&(backgroundMode==='medium'||backgroundMode==='high'))scheduleDraw();},
+        start(){if(!drawRequest&&!drawTimer&&!overlayHidden&&(backgroundMode==='medium'||backgroundMode==='high'))scheduleDraw();},
         stop(){
           if(drawRequest){cancelAnimationFrame(drawRequest);drawRequest=0;}
           if(drawTimer){clearTimeout(drawTimer);drawTimer=0;}

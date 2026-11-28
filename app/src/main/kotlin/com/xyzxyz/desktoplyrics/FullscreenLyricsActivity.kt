@@ -1,4 +1,4 @@
-package com.tcrrry.desktoplyrics
+package com.xyzxyz.desktoplyrics
 
 import android.content.res.Configuration
 import android.graphics.Color
@@ -49,14 +49,14 @@ class FullscreenLyricsActivity : AppCompatActivity() {
             addView(iconButton(R.drawable.ic_screen_rotation, "旋转全屏歌词") {
                 contentRotated = !contentRotated
                 applyContentRotation(true)
-            }, LinearLayout.LayoutParams(dp(32), dp(32)))
-            addView(View(this@FullscreenLyricsActivity), LinearLayout.LayoutParams(dp(6), dp(32)))
+            }, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(View(this@FullscreenLyricsActivity), LinearLayout.LayoutParams(dp(8), dp(48)))
             addView(iconButton(R.drawable.ic_overlay_resize_down_left, "返回悬浮窗") {
                 finish()
-            }, LinearLayout.LayoutParams(dp(32), dp(32)))
+            }, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
-        root.addView(controls, FrameLayout.LayoutParams(-2, dp(32), Gravity.TOP or Gravity.END).apply {
-            setMargins(0, dp(12), dp(17), 0)
+        root.addView(controls, FrameLayout.LayoutParams(-2, dp(48), Gravity.TOP or Gravity.END).apply {
+            setMargins(0, dp(12), dp(14), 0)
         })
         setContentView(root)
 
@@ -102,8 +102,14 @@ class FullscreenLyricsActivity : AppCompatActivity() {
         gravity = Gravity.CENTER
         includeFontPadding = false
         contentDescription = description
+        setPadding(dp(13), dp(13), dp(13), dp(13))
+        background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(Color.argb(72, 0, 0, 0))
+            setStroke(dp(1), Color.argb(36, 255, 255, 255))
+        }
         val icon = AppCompatResources.getDrawable(this@FullscreenLyricsActivity, drawableRes)?.mutate()?.apply {
-            setTint(Color.argb(225, 255, 255, 255))
+            setTint(Color.argb(235, 255, 255, 255))
         }
         setCompoundDrawablesWithIntrinsicBounds(icon, null, null, null)
         setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(190, 0, 0, 0))

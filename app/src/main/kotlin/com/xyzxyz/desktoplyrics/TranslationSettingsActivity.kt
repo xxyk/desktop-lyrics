@@ -1,21 +1,28 @@
-package com.tcrrry.desktoplyrics
+package com.xyzxyz.desktoplyrics
 
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.graphics.Color
 import android.text.Editable
-import android.text.TextWatcher
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
-import android.widget.*
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.button.MaterialButton
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -27,6 +34,7 @@ import java.util.concurrent.Executors
 class TranslationSettingsActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences("supplement_translation", Context.MODE_PRIVATE) }
     private val manager by lazy { RemoteModelManager.getInstance() }
+    private val palette by lazy { ThemePalette(this) }
     private lateinit var languages: LinearLayout
     private lateinit var search: EditText
     private var selectedMode = 0
@@ -59,64 +67,71 @@ class TranslationSettingsActivity : AppCompatActivity() {
         }
     }
     private val codes = listOf("en", "ja", "ko", "zh") + TranslateLanguage.getAllLanguages()
-        .filter { it !in setOf("en", "ja", "ko", "zh") }.sortedBy { Locale.forLanguageTag(it).getDisplayLanguage(Locale.SIMPLIFIED_CHINESE) }
+        .filter { it !in setOf("en", "ja", "ko", "zh") }
+        .sortedBy { Locale.forLanguageTag(it).getDisplayLanguage(Locale.SIMPLIFIED_CHINESE) }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun title(code: String) = Locale.forLanguageTag(code).getDisplayLanguage(Locale.SIMPLIFIED_CHINESE) + " · $code"
-    private fun label(text: String, size: Float = 14f) = TextView(this).apply {
-        this.text = text; textSize = size; setTextColor(Color.LTGRAY); setPadding(0, dp(10), 0, dp(8))
+
+    private fun label(text: String, size: Float = 14f, isTitle: Boolean = false) = TextView(this).apply {
+        this.text = text
+        textSize = size
+        if (isTitle) typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        setTextColor(if (isTitle) palette.onSurface else palette.onSurfaceVariant)
+        setPadding(0, dp(8), 0, dp(6))
     }
-    private fun button(text: String, action: () -> Unit) = Button(this).apply {
-        this.text = text; isAllCaps = false; setTextColor(Color.WHITE)
-        setBackgroundResource(R.drawable.bg_ui_pill)
-        stateListAnimator = null
+
+    private fun button(text: String, primary: Boolean = false, action: () -> Unit): Button = MaterialButton(this).apply {
+        this.text = text
+        isAllCaps = false
+        cornerRadius = dp(14)
+        setBackgroundColor(if (primary) palette.primary else palette.surfaceContainerHigh)
+        setTextColor(if (primary) palette.onPrimary else palette.onSurface)
         setOnClickListener { action() }
-        setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> view.animate().scaleX(.975f).scaleY(.975f).alpha(.86f).setDuration(80).start()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(150).start()
-            }
-            false
-        }
         layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) }
     }
+
     private fun field(hint: String, value: String = "") = EditText(this).apply {
-        this.hint = hint; setText(value); textSize = 14f; setTextColor(Color.WHITE)
-        setHintTextColor(Color.rgb(119, 127, 147)); isSingleLine = true
-        setBackgroundResource(R.drawable.bg_ui_input)
+        this.hint = hint
+        setText(value)
+        textSize = 14f
+        setTextColor(palette.onSurface)
+        setHintTextColor(palette.onSurfaceVariant)
+        isSingleLine = true
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        background = palette.roundedBox(palette.surfaceContainerHigh, 14f, palette.outlineVariant)
         minHeight = dp(50)
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
     }
-    private fun spinner(items: List<String>) = Spinner(this).apply {
-        setBackgroundResource(R.drawable.bg_ui_pill)
-        setPadding(dp(12), 0, dp(12), 0)
-        adapter = object : ArrayAdapter<String>(this@TranslationSettingsActivity, android.R.layout.simple_spinner_dropdown_item, items) {
-            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
-                super.getView(position, convertView, parent).apply { (this as? TextView)?.setTextColor(Color.WHITE) }
-            override fun getDropDownView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
-                super.getDropDownView(position, convertView, parent).apply {
-                    setBackgroundColor(Color.rgb(25,27,36)); (this as? TextView)?.setTextColor(Color.WHITE)
-                }
-        }
-    }
+
     private fun card(title: String, subtitle: String = "") = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(18), dp(14), dp(18), dp(18))
-        setBackgroundResource(R.drawable.bg_ui_card)
+        background = palette.roundedBox(palette.surfaceContainerLow, 20f, palette.outlineVariant)
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
-        addView(label(title, 19f).apply { setTextColor(Color.WHITE) })
-        if (subtitle.isNotBlank()) addView(label(subtitle, 12f).apply { setTextColor(Color.rgb(158, 165, 182)); setPadding(0, 0, 0, dp(8)) })
+        addView(label(title, 19f, isTitle = true))
+        if (subtitle.isNotBlank()) addView(label(subtitle, 12f).apply { setPadding(0, 0, 0, dp(8)) })
     }
+
     private fun showStatus(message: String, success: Boolean = false) {
         status.text = message
-        status.setTextColor(if (success) Color.rgb(255, 138, 155) else Color.rgb(255, 115, 136))
+        status.setTextColor(if (success) palette.primary else palette.error)
+        status.background = palette.roundedBox(
+            if (success) palette.primaryContainer else palette.surfaceContainerHigh,
+            12f
+        )
         status.visibility = View.VISIBLE
         status.alpha = 0f
         status.translationY = dp(5).toFloat()
         status.animate().alpha(1f).translationY(0f).setDuration(220).start()
     }
+
     private fun updateModeUi(animate: Boolean) {
         modeSegments.forEachIndexed { index, view ->
-            view.setBackgroundResource(if (index == selectedMode) R.drawable.bg_ui_segment_selected else android.R.color.transparent)
-            view.setTextColor(if (index == selectedMode) Color.rgb(32, 35, 51) else Color.rgb(180, 186, 201))
+            val selected = index == selectedMode
+            view.background = if (selected) palette.roundedBox(palette.primary, 12f) else null
+            view.setTextColor(if (selected) palette.onPrimary else palette.onSurfaceVariant)
+            view.typeface = Typeface.create("sans-serif-medium", if (selected) Typeface.BOLD else Typeface.NORMAL)
         }
         val showApi = selectedMode == 2
         setPanelVisible(apiBox, showApi, animate)
@@ -146,13 +161,18 @@ class TranslationSettingsActivity : AppCompatActivity() {
         prefs.edit().putString("mode", selected).putString("language", "auto").apply()
         updateModeUi(true)
         LyricsOverlayService.instance?.refreshSupplementTranslation()
-        showStatus(when (selected) {
-            "off" -> "补充翻译已关闭"
-            "offline" -> "离线机翻已应用，请确认所需语言包已下载"
-            else -> "自定义 API 已应用；修改配置后请确认并验证连通性"
-        }, selected != "api")
+        showStatus(
+            when (selected) {
+                "off" -> "补充翻译已关闭"
+                "offline" -> "离线机翻已应用，请确认所需语言包已下载"
+                else -> "自定义 API 已应用；修改配置后请确认并验证连通性"
+            },
+            selected != "api"
+        )
     }
+
     override fun onCreate(state: Bundle?) {
+        AppThemeManager.apply(this)
         super.onCreate(state)
         if (!prefs.contains("active_api_profile")) {
             val legacyEndpoint = prefs.getString("endpoint", "").orEmpty()
@@ -173,25 +193,26 @@ class TranslationSettingsActivity : AppCompatActivity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(32))
-            setBackgroundResource(R.drawable.bg_main_screen)
+            setBackgroundColor(palette.surface)
         }
         setContentView(ScrollView(this).apply {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
-            setBackgroundResource(R.drawable.bg_main_screen)
+            setBackgroundColor(palette.surface)
             addView(content)
         })
 
         content.addView(TextView(this).apply {
             text = "‹  补充翻译"
-            textSize = 25f
-            setTextColor(Color.WHITE)
+            textSize = 24f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.onSurface)
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(2), dp(8), 0, dp(10))
-            setOnClickListener { animate().translationX(-dp(4).toFloat()).setDuration(90).withEndAction { finish() }.start() }
+            setOnClickListener { finish() }
         })
         content.addView(label("平台译文优先，只在缺少译文时补充。译文会缓存到本机。", 12f).apply {
-            setPadding(dp(2), 0, 0, dp(3)); setTextColor(Color.rgb(144, 151, 169))
+            setPadding(dp(2), 0, 0, dp(3))
         })
 
         val settingsCard = card("翻译方式", "点击对应方式立即应用；平台自带译文始终优先。")
@@ -200,21 +221,19 @@ class TranslationSettingsActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            setBackgroundResource(R.drawable.bg_ui_pill)
-            layoutParams = LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(5) }
+            background = palette.roundedBox(palette.surfaceContainerHigh, 16f, palette.outlineVariant)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(5) }
         }
         modeSegments = listOf("关闭", "离线机翻", "自定义 API").mapIndexed { index, text ->
             TextView(this).apply {
                 this.text = text
-                textSize = 12f
+                textSize = 13f
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(0, -1, 1f).apply {
-                    if (index > 0) marginStart = dp(3)
+                    if (index > 0) marginStart = dp(4)
                 }
                 setOnClickListener {
-                    if (selectedMode != index) {
-                        applyMode(index)
-                    }
+                    if (selectedMode != index) applyMode(index)
                 }
             }
         }
@@ -223,28 +242,21 @@ class TranslationSettingsActivity : AppCompatActivity() {
 
         apiBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(8), dp(14), dp(14))
-            setBackgroundResource(R.drawable.bg_ui_panel)
+            setPadding(dp(14), dp(10), dp(14), dp(14))
+            background = palette.roundedBox(palette.surfaceContainer, 16f, palette.outlineVariant)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
         }
-        apiBox.addView(label("兼容 Chat Completions 的服务", 14f).apply { setTextColor(Color.WHITE) })
-        apiProfileLabel = label("", 14f).apply { setTextColor(Color.WHITE); setPadding(0, 0, 0, 0) }
+        apiBox.addView(label("兼容 Chat Completions 的服务", 14f, isTitle = true))
+        apiProfileLabel = label("", 14f, isTitle = true).apply { setPadding(0, 0, 0, 0) }
         apiProfileButton = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), 0, dp(14), 0)
-            setBackgroundResource(R.drawable.bg_ui_pill)
-            layoutParams = LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(8) }
+            setPadding(dp(16), 0, dp(14), 0)
+            background = palette.roundedBox(palette.surfaceContainerHigh, 14f, palette.outlineVariant)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(4) }
             addView(apiProfileLabel, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(label("⌄", 19f).apply { setTextColor(Color.rgb(255,138,155)); setPadding(dp(8), 0, 0, dp(4)) })
+            addView(label("⌄", 19f).apply { setTextColor(palette.primary); setPadding(dp(8), 0, 0, dp(4)) })
             setOnClickListener { showApiProfileMenu() }
-            setOnTouchListener { view, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> view.animate().scaleX(.985f).scaleY(.985f).alpha(.88f).setDuration(80).start()
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(140).start()
-                }
-                false
-            }
         }
         apiBox.addView(apiProfileButton)
         endpoint = field("HTTPS 服务地址，例如 …/v1")
@@ -258,31 +270,27 @@ class TranslationSettingsActivity : AppCompatActivity() {
             SecretStorage(this, currentApiProfileId).save(""); key.setText(""); key.hint = "API Key"
             showStatus("已删除当前服务保存的 API Key", true)
         })
-        apiVerifyButton = button("确认配置并验证连通性") { confirmApi() }.apply {
-            setBackgroundResource(R.drawable.bg_ui_primary_button)
-        }
+        apiVerifyButton = button("确认配置并验证连通性", primary = true) { confirmApi() }
         apiBox.addView(apiVerifyButton)
         settingsCard.addView(apiBox)
         loadApiProfile(currentApiProfileId)
 
         offlineBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(8), dp(14), dp(14))
-            setBackgroundResource(R.drawable.bg_ui_panel)
+            setPadding(dp(14), dp(10), dp(14), dp(14))
+            background = palette.roundedBox(palette.surfaceContainer, 16f, palette.outlineVariant)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
         }
-        offlineBox.addView(label("离线语言包 · 需要代理", 16f).apply { setTextColor(Color.WHITE) })
-        offlineBox.addView(label("自动识别源语言。单个模型约 30 MB；翻译成中文还需要共用中文模型。系统不提供下载百分比和速度。", 11f).apply {
-            setTextColor(Color.rgb(142, 150, 169))
-        })
+        offlineBox.addView(label("离线语言包 · 需要代理", 16f, isTitle = true))
+        offlineBox.addView(label("自动识别源语言。单个模型约 30 MB；翻译成中文还需要共用中文模型。系统不提供下载百分比和速度。", 11f))
         downloadProgress = ProgressBar(this).apply {
             isIndeterminate = true
             visibility = View.GONE
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.rgb(250, 45, 72))
+            indeterminateTintList = ColorStateList.valueOf(palette.primary)
         }
         offlineBox.addView(downloadProgress, LinearLayout.LayoutParams(-1, dp(4)).apply { topMargin = dp(6) })
         search = field("搜索更多语言，例如法语、德语、西班牙语")
-        offlineBox.addView(search, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
+        offlineBox.addView(search)
         val languageActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) }
@@ -290,11 +298,11 @@ class TranslationSettingsActivity : AppCompatActivity() {
         languageActions.addView(button("刷新状态") {
             downloading.clear(); downloadProgress.visibility = View.VISIBLE
             showStatus("正在读取已下载语言包…"); refreshModels()
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(5) })
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(5); topMargin = dp(8) })
         languageActions.addView(button("清理译文缓存") {
             File(cacheDir, "translations").listFiles()?.filter { it.isFile }?.forEach { it.delete() }
             showStatus("补充翻译缓存已清理", true)
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(5) })
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(5); topMargin = dp(8) })
         offlineBox.addView(languageActions)
         languages = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         offlineBox.addView(languages)
@@ -308,13 +316,13 @@ class TranslationSettingsActivity : AppCompatActivity() {
         status = label("").apply {
             visibility = View.GONE
             setPadding(dp(12), dp(9), dp(12), dp(9))
-            setBackgroundResource(R.drawable.bg_ui_status_badge)
         }
         settingsCard.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         content.addView(settingsCard)
         updateModeUi(false)
         refreshModels()
     }
+
     override fun onResume() {
         super.onResume()
         if (!::apiProfileButton.isInitialized) return
@@ -326,12 +334,14 @@ class TranslationSettingsActivity : AppCompatActivity() {
         }
         updateApiProfileButton()
     }
+
     override fun onDestroy() {
         downloadTicker.removeCallbacks(downloadTick)
         downloadTimeouts.values.forEach(downloadTicker::removeCallbacks)
         apiExecutor.shutdownNow()
         super.onDestroy()
     }
+
     private fun loadApiProfile(profileId: String) {
         val profile = TranslationApiProfiles.find(this, profileId)
         endpoint.setText(prefs.getString(TranslationApiProfiles.endpointKey(profile.id), profile.defaultEndpoint).orEmpty())
@@ -340,43 +350,44 @@ class TranslationSettingsActivity : AppCompatActivity() {
         key.setSelection(key.text.length)
         updateApiProfileButton()
     }
+
     private fun updateApiProfileButton() {
         if (::apiProfileButton.isInitialized) {
             apiProfileLabel.text = TranslationApiProfiles.find(this, currentApiProfileId).label
         }
     }
+
     private fun showApiProfileMenu() {
         val dialog = Dialog(this)
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(14), dp(18), dp(18))
-            setBackgroundResource(R.drawable.bg_ui_card)
-            addView(label("选择翻译 API", 20f).apply { setTextColor(Color.WHITE) })
-            addView(label("地址、模型和密钥会按配置分别保存。", 12f).apply {
-                setTextColor(Color.rgb(150,158,177)); setPadding(0, 0, 0, dp(5))
-            })
+            background = palette.roundedBox(palette.surfaceContainerHigh, 24f, palette.outlineVariant)
+            addView(label("选择翻译 API", 20f, isTitle = true))
+            addView(label("地址、模型和密钥会按配置分别保存。", 12f).apply { setPadding(0, 0, 0, dp(5)) })
         }
         TranslationApiProfiles.all(this).forEach { profile ->
             panel.addView(button(if (profile.id == currentApiProfileId) "✓  ${profile.label}" else profile.label) {
                 dialog.dismiss(); switchApiProfile(profile)
             })
         }
-        panel.addView(button("＋ 添加 API   ›") {
+        panel.addView(button("＋ 添加 API   ›", primary = true) {
             dialog.dismiss(); saveApiProfileDraft()
             startActivity(Intent(this, ApiProfileManagerActivity::class.java))
-        }.apply { setBackgroundResource(R.drawable.bg_ui_primary_button) })
-        panel.addView(button("取消") { dialog.dismiss() }.apply { alpha = .72f })
+        })
+        panel.addView(button("取消") { dialog.dismiss() })
         dialog.setContentView(panel)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setDimAmount(.62f)
+            setDimAmount(0.55f)
             addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
         dialog.show()
-        dialog.window?.attributes = dialog.window?.attributes?.apply { width = resources.displayMetrics.widthPixels - dp(36) }
-        panel.alpha = 0f; panel.scaleX = .96f; panel.scaleY = .96f
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(190).start()
+        dialog.window?.attributes = dialog.window?.attributes?.apply {
+            width = minOf(dp(500), resources.displayMetrics.widthPixels - dp(36))
+        }
     }
+
     private fun switchApiProfile(selected: TranslationApiProfile) {
         if (selected.id == currentApiProfileId) return
         saveApiProfileDraft()
@@ -388,6 +399,7 @@ class TranslationSettingsActivity : AppCompatActivity() {
         LyricsOverlayService.instance?.refreshSupplementTranslation()
         showStatus("已切换到 ${selected.label}；首次使用请填写密钥并验证")
     }
+
     private fun saveApiProfileDraft() {
         prefs.edit()
             .putString(TranslationApiProfiles.endpointKey(currentApiProfileId), endpoint.text.toString().trim())
@@ -395,11 +407,13 @@ class TranslationSettingsActivity : AppCompatActivity() {
             .apply()
         if (key.text.isNotBlank()) SecretStorage(this, currentApiProfileId).save(key.text.toString().trim())
     }
+
     private fun confirmApi() {
         val address = endpoint.text.toString().trim()
         val modelName = model.text.toString().trim()
         if (!address.startsWith("https://") || modelName.isBlank() ||
-                (key.text.isBlank() && SecretStorage(this, currentApiProfileId).read().isBlank())) {
+            (key.text.isBlank() && SecretStorage(this, currentApiProfileId).read().isBlank())
+        ) {
             showStatus("请完整填写 HTTPS 服务地址、模型和 API Key"); return
         }
         runCatching {
@@ -433,6 +447,7 @@ class TranslationSettingsActivity : AppCompatActivity() {
             }
         }.onFailure { showStatus("设置保存失败，请重试") }
     }
+
     private fun refreshModels() {
         manager.getDownloadedModels(TranslateRemoteModel::class.java).addOnSuccessListener(this) { result ->
             downloaded = result.map { it.language }.toSet()
@@ -443,35 +458,35 @@ class TranslationSettingsActivity : AppCompatActivity() {
             showStatus("暂时无法读取语言包状态")
         }
     }
+
     private fun needed(code: String) = setOf(code, "zh").filter { it != "en" }
+
     private fun showDownloadDialog(code: String) {
         val dialog = Dialog(this)
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(18))
-            setBackgroundResource(R.drawable.bg_ui_card)
-            addView(label("下载 ${title(code)}", 20f).apply { setTextColor(Color.WHITE) })
+            background = palette.roundedBox(palette.surfaceContainerHigh, 24f, palette.outlineVariant)
+            addView(label("下载 ${title(code)}", 20f, isTitle = true))
             addView(label("将下载该语言及缺失的共用中文模型。请先确保手机代理可用；每个模型约 30 MB。", 12f).apply {
-                setTextColor(Color.rgb(158, 165, 182)); setPadding(0, 0, 0, dp(8))
+                setPadding(0, 0, 0, dp(8))
             })
-            addView(button("仅 Wi-Fi 下载") { dialog.dismiss(); download(code, true) }.apply {
-                setBackgroundResource(R.drawable.bg_ui_primary_button)
-            })
+            addView(button("仅 Wi-Fi 下载", primary = true) { dialog.dismiss(); download(code, true) })
             addView(button("允许当前网络") { dialog.dismiss(); download(code, false) })
-            addView(button("取消") { dialog.dismiss() }.apply { alpha = .72f })
+            addView(button("取消") { dialog.dismiss() })
         }
         dialog.setContentView(panel)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setDimAmount(.62f)
+            setDimAmount(0.55f)
             addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            attributes = attributes.apply { width = resources.displayMetrics.widthPixels - dp(36) }
         }
         dialog.show()
-        dialog.window?.attributes = dialog.window?.attributes?.apply { width = resources.displayMetrics.widthPixels - dp(36) }
-        panel.alpha = 0f; panel.scaleX = .96f; panel.scaleY = .96f
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(190).start()
+        dialog.window?.attributes = dialog.window?.attributes?.apply {
+            width = minOf(dp(500), resources.displayMetrics.widthPixels - dp(36))
+        }
     }
+
     private fun showDeleteDialog(code: String, removable: String) {
         val dialog = Dialog(this)
         val message = if (removable == "zh") {
@@ -482,12 +497,10 @@ class TranslationSettingsActivity : AppCompatActivity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(18))
-            setBackgroundResource(R.drawable.bg_ui_card)
-            addView(label("删除语言包", 20f).apply { setTextColor(Color.WHITE) })
-            addView(label(message, 12f).apply {
-                setTextColor(Color.rgb(158, 165, 182)); setPadding(0, 0, 0, dp(8))
-            })
-            addView(button("确认删除") {
+            background = palette.roundedBox(palette.surfaceContainerHigh, 24f, palette.outlineVariant)
+            addView(label("删除语言包", 20f, isTitle = true))
+            addView(label(message, 12f).apply { setPadding(0, 0, 0, dp(8)) })
+            addView(button("确认删除", primary = true) {
                 dialog.dismiss()
                 showStatus("正在删除语言包…")
                 manager.deleteDownloadedModel(TranslateRemoteModel.Builder(removable).build())
@@ -497,36 +510,35 @@ class TranslationSettingsActivity : AppCompatActivity() {
                     .addOnFailureListener(this@TranslationSettingsActivity) {
                         showStatus("删除失败，请停止离线翻译后重试")
                     }
-            }.apply { setBackgroundResource(R.drawable.bg_ui_primary_button) })
-            addView(button("取消") { dialog.dismiss() }.apply { alpha = .72f })
+            })
+            addView(button("取消") { dialog.dismiss() })
         }
         dialog.setContentView(panel)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setDimAmount(.62f)
+            setDimAmount(0.55f)
             addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
         dialog.show()
         dialog.window?.attributes = dialog.window?.attributes?.apply {
-            width = resources.displayMetrics.widthPixels - dp(36)
+            width = minOf(dp(500), resources.displayMetrics.widthPixels - dp(36))
         }
-        panel.alpha = 0f; panel.scaleX = .96f; panel.scaleY = .96f
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(190).start()
     }
+
     private fun renderLanguages() {
         languages.removeAllViews()
         val query = search.text.toString().trim()
         val filtered = if (query.isBlank()) codes.filter { it in setOf("en", "ja", "ko", "zh") }
-            else codes.filter { title(it).contains(query, true) }
+        else codes.filter { title(it).contains(query, true) }
         filtered.forEach { code ->
             val ready = downloaded.containsAll(needed(code))
-            val label = title(code) + when {
+            val labelText = title(code) + when {
                 code in downloading -> " · 下载中…"
                 ready -> " · 已下载"
                 code in downloaded -> " · 缺中文模型"
                 else -> " · 下载"
             }
-            languages.addView(button(label) {
+            languages.addView(button(labelText) {
                 if (ready || code in downloaded) {
                     val removable = if (code == "en") "zh" else code
                     showDeleteDialog(code, removable)
@@ -536,6 +548,7 @@ class TranslationSettingsActivity : AppCompatActivity() {
             }.apply { isEnabled = code !in downloading })
         }
     }
+
     private fun download(code: String, wifi: Boolean) {
         downloading += code
         downloadStartedAt[code] = System.currentTimeMillis()

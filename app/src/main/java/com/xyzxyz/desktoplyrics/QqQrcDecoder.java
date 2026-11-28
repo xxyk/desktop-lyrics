@@ -1,4 +1,4 @@
-package com.tcrrry.desktoplyrics;
+package com.xyzxyz.desktoplyrics;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;

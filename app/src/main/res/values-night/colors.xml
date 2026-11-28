@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="md_theme_primary">#FFB74D</color>
+    <color name="md_theme_onPrimary">#472000</color>
+    <color name="md_theme_primaryContainer">#6B3100</color>
+    <color name="md_theme_onPrimaryContainer">#FFE0B2</color>
+    <color name="md_theme_secondary">#E6BEAC</color>
+    <color name="md_theme_onSecondary">#442A1E</color>
+    <color name="md_theme_secondaryContainer">#5D4032</color>
+    <color name="md_theme_onSecondaryContainer">#FFDBCB</color>
+    <color name="md_theme_surface">#141210</color>
+    <color name="md_theme_surfaceContainerLow">#1D1A18</color>
+    <color name="md_theme_surfaceContainer">#221E1C</color>
+    <color name="md_theme_surfaceContainerHigh">#2C2825</color>
+    <color name="md_theme_onSurface">#EFE0D8</color>
+    <color name="md_theme_onSurfaceVariant">#D7C2B8</color>
+    <color name="md_theme_outline">#9F8D84</color>
+    <color name="md_theme_outlineVariant">#52443D</color>
+    <color name="md_theme_error">#FFB4AB</color>
+    <color name="md_theme_onError">#690005</color>
+    <color name="status_badge_ready_bg">#299F8D84</color>
+    <color name="status_badge_active_bg">#33FFB74D</color>
+</resources>

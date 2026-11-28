@@ -1,4 +1,4 @@
-package com.tcrrry.desktoplyrics
+package com.xyzxyz.desktoplyrics
 
 import android.app.PendingIntent
 import android.content.Intent
@@ -9,7 +9,7 @@ import android.service.quicksettings.TileService
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
-/** User-initiated toggle; permission setup remains in the settings activity. */
+/** User-initiated toggle; priority is higher than auto-hide on pause. */
 class LyricsTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
@@ -23,17 +23,25 @@ class LyricsTileService : TileService() {
 
     private fun toggleOverlay() {
         if (LyricsOverlayService.isRunning) {
-            stopService(Intent(this, LyricsOverlayService::class.java))
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, LyricsOverlayService::class.java).apply {
+                    action = LyricsOverlayService.ACTION_TOGGLE_VISIBILITY
+                }
+            )
         } else if (!Settings.canDrawOverlays(this) ||
             !NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
         ) {
             openSettings()
         } else {
             try {
-                ContextCompat.startForegroundService(this,
+                ContextCompat.startForegroundService(
+                    this,
                     Intent(this, LyricsOverlayService::class.java).apply {
                         action = LyricsOverlayService.ACTION_START
-                    })
+                        putExtra(LyricsOverlayService.EXTRA_FORCE_SHOW, true)
+                    }
+                )
             } catch (_: IllegalStateException) {
                 openSettings()
             } catch (_: SecurityException) {
@@ -44,23 +52,37 @@ class LyricsTileService : TileService() {
     }
 
     private fun updateTile() {
+        val running = LyricsOverlayService.isRunning
+        val visible = running && LyricsOverlayService.isOverlayVisible
+        val autoHidden = running && LyricsOverlayService.isAutoHiddenByPause
         qsTile?.apply {
             label = "桌面歌词"
-            state = if (LyricsOverlayService.isRunning) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-            if (Build.VERSION.SDK_INT >= 29) subtitle = if (LyricsOverlayService.isRunning) "已开启" else "已关闭"
+            state = if (visible) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            if (Build.VERSION.SDK_INT >= 29) {
+                subtitle = when {
+                    visible -> "显示中"
+                    autoHidden -> "已隐藏(暂停)"
+                    running -> "已隐藏"
+                    else -> "已关闭"
+                }
+            }
             updateTile()
         }
     }
 
-    // The PendingIntent overload is only available on API 34+. Older Android
-    // versions require the Intent overload, which remains supported there.
     @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
     @Suppress("DEPRECATION")
     private fun openSettings() {
         val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Build.VERSION.SDK_INT >= 34) {
-            startActivityAndCollapse(PendingIntent.getActivity(this, 108, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            startActivityAndCollapse(
+                PendingIntent.getActivity(
+                    this,
+                    108,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
         } else {
             startActivityAndCollapse(intent)
         }

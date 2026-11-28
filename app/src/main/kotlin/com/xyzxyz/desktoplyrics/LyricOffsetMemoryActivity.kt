@@ -1,19 +1,20 @@
-package com.tcrrry.desktoplyrics
+package com.xyzxyz.desktoplyrics
 
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.button.MaterialButton
 import org.json.JSONObject
 import java.util.Locale
 
@@ -21,6 +22,7 @@ class LyricOffsetMemoryActivity : AppCompatActivity() {
     private val prefs by lazy {
         getSharedPreferences(LyricsOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
     }
+    private val palette by lazy { ThemePalette(this) }
     private lateinit var content: LinearLayout
 
     private data class Entry(
@@ -33,16 +35,17 @@ class LyricOffsetMemoryActivity : AppCompatActivity() {
     )
 
     override fun onCreate(state: Bundle?) {
+        AppThemeManager.apply(this)
         super.onCreate(state)
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(32))
-            setBackgroundResource(R.drawable.bg_main_screen)
+            setBackgroundColor(palette.surface)
         }
         setContentView(ScrollView(this).apply {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
-            setBackgroundResource(R.drawable.bg_main_screen)
+            setBackgroundColor(palette.surface)
             addView(content)
         })
     }
@@ -56,14 +59,15 @@ class LyricOffsetMemoryActivity : AppCompatActivity() {
         content.removeAllViews()
         content.addView(TextView(this).apply {
             text = "‹  偏移记忆"
-            textSize = 25f
-            setTextColor(Color.WHITE)
+            textSize = 24f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.onSurface)
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(2), dp(8), 0, dp(10))
             setOnClickListener { finish() }
         })
         content.addView(text("每首歌、每个歌词源独立保存。删除后再次播放会恢复为 +0.0s。", 12f).apply {
-            setTextColor(Color.rgb(144, 151, 169))
+            setTextColor(palette.onSurfaceVariant)
             setPadding(dp(2), 0, 0, dp(4))
         })
 
@@ -73,37 +77,42 @@ class LyricOffsetMemoryActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 addView(text("还没有自定义偏移记忆", 15f).apply {
                     gravity = Gravity.CENTER
-                    setTextColor(Color.rgb(170, 177, 194))
+                    setTextColor(palette.onSurfaceVariant)
                 })
             })
             return
         }
 
         content.addView(button("重置全部偏移记忆") { showClearDialog() }.apply {
-            setTextColor(Color.rgb(255, 176, 184))
+            setTextColor(palette.error)
         })
         entries.forEach { entry ->
             val panel = card()
             panel.addView(text(entry.title.ifBlank { "未知歌曲" }, 17f).apply {
-                setTextColor(Color.WHITE)
+                setTextColor(palette.onSurface)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             })
-            if (entry.artist.isNotBlank()) panel.addView(text(entry.artist, 12f).apply {
-                setTextColor(Color.rgb(150, 158, 177)); setPadding(0, 2, 0, 0)
-            })
+            if (entry.artist.isNotBlank()) {
+                panel.addView(text(entry.artist, 12f).apply {
+                    setTextColor(palette.onSurfaceVariant)
+                    setPadding(0, dp(2), 0, 0)
+                })
+            }
             val detail = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(8), 0, 0)
             }
             detail.addView(text(entry.source.ifBlank { "歌词源" }, 12f).apply {
-                setTextColor(Color.WHITE)
+                setTextColor(palette.onSurface)
             }, LinearLayout.LayoutParams(0, -2, 1f))
             detail.addView(text(formatOffset(entry.offsetMs), 14f).apply {
-                setTextColor(Color.WHITE)
+                setTextColor(palette.primary)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             })
             panel.addView(detail)
             panel.addView(button("删除这条记忆") { delete(entry) }.apply {
-                setTextColor(Color.rgb(255, 184, 190))
+                setTextColor(palette.error)
             })
             content.addView(panel)
         }
@@ -165,32 +174,36 @@ class LyricOffsetMemoryActivity : AppCompatActivity() {
 
     private fun showClearDialog() {
         val dialog = Dialog(this)
-        val panel = card().apply {
-            addView(text("重置全部偏移？", 20f).apply { setTextColor(Color.WHITE) })
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(18))
+            background = palette.roundedBox(palette.surfaceContainerHigh, 24f, palette.outlineVariant)
+            addView(text("重置全部偏移？", 20f).apply {
+                setTextColor(palette.onSurface)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            })
             addView(text("所有歌曲和歌词源都会恢复为 +0.0s。", 12f).apply {
-                setTextColor(Color.rgb(158, 165, 182)); setPadding(0, 4, 0, 8)
+                setTextColor(palette.onSurfaceVariant); setPadding(0, dp(4), 0, dp(8))
             })
-            addView(button("确认重置") { dialog.dismiss(); clearAll() }.apply {
-                setBackgroundResource(R.drawable.bg_ui_primary_button)
-            })
-            addView(button("取消") { dialog.dismiss() }.apply { alpha = .72f })
+            addView(button("确认重置", primary = true) { dialog.dismiss(); clearAll() })
+            addView(button("取消") { dialog.dismiss() })
         }
         dialog.setContentView(panel)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setDimAmount(.62f)
+            setDimAmount(0.55f)
             addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
         dialog.show()
         dialog.window?.attributes = dialog.window?.attributes?.apply {
-            width = resources.displayMetrics.widthPixels - dp(36)
+            width = minOf(dp(500), resources.displayMetrics.widthPixels - dp(36))
         }
     }
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(18), dp(14), dp(18), dp(16))
-        setBackgroundResource(R.drawable.bg_ui_card)
+        background = palette.roundedBox(palette.surfaceContainerLow, 20f, palette.outlineVariant)
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
     }
 
@@ -200,22 +213,14 @@ class LyricOffsetMemoryActivity : AppCompatActivity() {
         includeFontPadding = false
     }
 
-    private fun button(value: String, action: () -> Unit) = Button(this).apply {
+    private fun button(value: String, primary: Boolean = false, action: () -> Unit): Button = MaterialButton(this).apply {
         text = value
         isAllCaps = false
-        setTextColor(Color.WHITE)
-        setBackgroundResource(R.drawable.bg_ui_pill)
-        stateListAnimator = null
-        layoutParams = LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) }
+        cornerRadius = dp(14)
+        setBackgroundColor(if (primary) palette.primary else palette.surfaceContainerHigh)
+        setTextColor(if (primary) palette.onPrimary else palette.onSurface)
+        layoutParams = LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) }
         setOnClickListener { action() }
-        setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> view.animate().scaleX(.975f).scaleY(.975f).alpha(.86f).setDuration(80).start()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                    view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(150).start()
-            }
-            false
-        }
     }
 
     private fun formatOffset(value: Int): String =

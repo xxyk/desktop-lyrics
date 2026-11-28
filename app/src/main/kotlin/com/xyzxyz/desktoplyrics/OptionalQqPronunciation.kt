@@ -1,4 +1,4 @@
-package com.tcrrry.desktoplyrics
+package com.xyzxyz.desktoplyrics
 
 /** Publish usable lyrics before the optional pronunciation request can stall. */
 internal object OptionalQqPronunciation {

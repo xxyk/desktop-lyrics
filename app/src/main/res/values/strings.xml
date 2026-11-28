@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">桌面歌词</string>
+    <string name="shortcut_start_lyrics_label">开启桌面歌词</string>
 </resources>
