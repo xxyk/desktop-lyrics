@@ -1,5 +1,11 @@
 # 更新记录
 
+## 1.01（`com.xyzxyz.desktoplyrics`）
+
+- 无歌词时若 `歌曲名 - 艺术家` 超出窗口宽度，改为以空格分隔的无限循环横向滚动，并在回到文字开头时停顿 1 秒
+- 歌词内容包含“纯音乐”（含繁体“純音樂”）时视为未匹配到歌词，自动过滤并回退显示歌曲信息
+- 应用版本号更新为 `1.01`（versionCode `101`）
+
 ## 1.00（`com.xyzxyz.desktoplyrics`）
 
 - 软件包名正式变更为 `com.xyzxyz.desktoplyrics`，更新检查仓库切换为 `github.com/xxyk/desktop-lyrics`

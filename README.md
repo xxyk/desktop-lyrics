@@ -82,6 +82,6 @@ Android floating lyrics overlay with Material 3 orange theming, MediaSession pla
 
 ## 项目信息
 
-- 当前版本：`1.00`（versionCode `100`）
+- 当前版本：`1.01`（versionCode `101`）
 - Android 包名：`com.xyzxyz.desktoplyrics`
 - 仓库地址：<https://github.com/xxyk/desktop-lyrics>

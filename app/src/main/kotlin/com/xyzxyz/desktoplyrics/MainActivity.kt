@@ -1374,5 +1374,5 @@ class MainActivity : AppCompatActivity() {
 
     private val currentVersionName: String
         get() = packageManager.getPackageInfo(packageName, 0).versionName
-            .orEmpty().substringBefore('-').ifBlank { "1.00" }
+            .orEmpty().substringBefore('-').ifBlank { "1.01" }
 }

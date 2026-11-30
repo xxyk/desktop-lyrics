@@ -20,8 +20,8 @@ android {
         applicationId = "com.xyzxyz.desktoplyrics"
         minSdk = 26
         targetSdk = 34
-        versionCode = 100
-        versionName = "1.00"
+        versionCode = 101
+        versionName = "1.01"
 
         // Public APK targets modern Android phones. Keeping only 64-bit ARM
         // avoids packaging three unused copies of ML Kit's native translator.

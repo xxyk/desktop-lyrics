@@ -192,7 +192,8 @@
     .chips-row { display:flex; align-items:center; min-width:0; max-width:100%; height:38px; overflow:hidden; }
     .chips-viewport { flex:1 1 0%; min-width:0; max-width:100%; height:36px; overflow:hidden; display:flex; align-items:center; }
     .loop-marquee.marquee,
-    .compact-text-viewport.marquee,.compact-text-viewport.is-overflowing {
+    .compact-text-viewport.marquee,.compact-text-viewport.is-overflowing,
+    .compact-text-viewport.marquee-loop,.empty-marquee-viewport.marquee-loop {
       -webkit-mask-image:linear-gradient(to right,transparent,#000 min(9px,12%),#000 calc(100% - min(9px,12%)),transparent);
       mask-image:linear-gradient(to right,transparent,#000 min(9px,12%),#000 calc(100% - min(9px,12%)),transparent);
     }
@@ -244,9 +245,13 @@
     }
     .line.past { color:rgba(var(--lyric-rgb),.24); }
     .line.loading,.line.empty { color:rgba(var(--lyric-rgb),.55); font-weight:620; }
+    .line.empty.no-lyrics-fallback { white-space:nowrap; overflow:hidden; }
+    .empty-marquee-viewport { display:block; width:100%; min-width:0; overflow:hidden; white-space:nowrap; }
+    .empty-scroll-text { display:inline-block; white-space:nowrap; will-change:transform; }
     .line-original { display:block; }
     body.lyric-stroke .line-original,body.lyric-stroke .line-translation,
-    body.lyric-stroke .line-pronunciation,body.lyric-stroke .compact-scroll-text {
+    body.lyric-stroke .line-pronunciation,body.lyric-stroke .compact-scroll-text,
+    body.lyric-stroke .empty-scroll-text {
       /* Outline the composited glyphs so background-clipped karaoke fills stay visible. */
       filter:drop-shadow(.65px 0 0 var(--lyric-stroke-color,#161616))
         drop-shadow(-.65px 0 0 var(--lyric-stroke-color,#161616))
@@ -671,23 +676,28 @@
       return t || a || '暂无歌词';
     }
 
-    function renderLyrics(lines, message) {
+    function renderLyrics(lines, message, isFallback) {
       const relayoutEpoch=++lyricsRelayoutEpoch;
       lyricsTrackingSuspended=true;
       resetManualLyricsScroll();
       ui.lyrics.classList.add('manual-dragging');
+      ui.lyrics.querySelectorAll('.empty-marquee-viewport[data-loop-fallback="1"]').forEach(cancelFallbackLoopAnimation);
       playback.lyrics = lines || [];
       playback.active = -1;
       if (!playback.lyrics.length) {
         const emptyText = message || fallbackTrackDisplay();
+        const loopFallback = isFallback !== undefined ? !!isFallback : (!message || message === fallbackTrackDisplay());
         ui.lyrics.classList.remove('plain-mode','plain-scrolling');
-        ui.lyrics.innerHTML = '<div class="line empty">' + escapeHtml(emptyText) + '</div>';
+        ui.lyrics.innerHTML = loopFallback
+          ? '<div class="line empty no-lyrics-fallback"><span class="empty-marquee-viewport" data-loop-fallback="1"><span class="empty-scroll-text">' + escapeHtml(emptyText) + '</span></span></div>'
+          : '<div class="line empty">' + escapeHtml(emptyText) + '</div>';
         ui.lyrics.style.transform = 'translateY(0)';
-        setCompactLyric(emptyText, false);
+        setCompactLyric(emptyText, false, '', 0, null, false, loopFallback);
         requestAnimationFrame(()=>requestAnimationFrame(()=>{
           if(relayoutEpoch!==lyricsRelayoutEpoch)return;
           lyricsTrackingSuspended=false;
           ui.lyrics.classList.remove('manual-dragging');
+          if (loopFallback) updateEmptyLineMarquee();
         }));
         return;
       }
@@ -707,6 +717,119 @@
     let compactCleanupTimer = 0;
     let compactMarqueeFrame = 0;
     const compactWordFollow={key:'',shift:0,target:0,position:0,lastAt:0,width:0,contentWidth:0};
+    const FALLBACK_LOOP_SPACES = '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
+    const FALLBACK_LOOP_PAUSE_MS = 1000;
+    const FALLBACK_LOOP_SPEED_PX_PER_SEC = 42;
+    const fallbackLoopAnimations = new WeakMap();
+    let emptyMarqueeFrame = 0;
+
+    function buildFallbackLoopTiming(cycleDistance, fontScale) {
+      const distance = Math.max(1, Number(cycleDistance) || 0);
+      const scale = Math.max(0.75, Number(fontScale) || 1);
+      const speed = Math.max(28, FALLBACK_LOOP_SPEED_PX_PER_SEC * scale);
+      const scrollMs = Math.max(2000, Math.round((distance / speed) * 1000));
+      const totalMs = FALLBACK_LOOP_PAUSE_MS + scrollMs;
+      return {
+        pauseMs: FALLBACK_LOOP_PAUSE_MS,
+        scrollMs,
+        totalMs,
+        pauseOffset: FALLBACK_LOOP_PAUSE_MS / totalMs,
+        shiftPx: -distance
+      };
+    }
+
+    function cancelFallbackLoopAnimation(viewport) {
+      if (!viewport) return;
+      const anim = fallbackLoopAnimations.get(viewport);
+      if (anim) {
+        try { anim.cancel(); } catch (_) {}
+        fallbackLoopAnimations.delete(viewport);
+      }
+      delete viewport.dataset.loopState;
+      viewport.classList.remove('marquee-loop');
+    }
+
+    function applyFallbackLoopMarquee(viewport, contentSelector) {
+      if (!viewport) return;
+      const content = viewport.querySelector(contentSelector);
+      if (!content) return;
+      const rawText = content.dataset.rawText !== undefined ? content.dataset.rawText : (content.textContent || '');
+      content.dataset.rawText = rawText;
+      const viewportWidth = viewport.clientWidth;
+      if (!viewportWidth || !viewport.offsetHeight || !rawText) {
+        cancelFallbackLoopAnimation(viewport);
+        content.textContent = rawText;
+        content.style.transform = '';
+        return;
+      }
+      const scaleKey = lyricFontScale.toFixed(3);
+      const statePrefix = rawText + '\u0000' + viewportWidth + '\u0000' + scaleKey + '\u0000';
+      if ((viewport.dataset.loopState || '').startsWith(statePrefix) && fallbackLoopAnimations.has(viewport)) {
+        return;
+      }
+      cancelFallbackLoopAnimation(viewport);
+      content.style.transform = '';
+      content.textContent = rawText;
+
+      const textWidth = Math.ceil(content.getBoundingClientRect().width || content.scrollWidth);
+      if (textWidth <= viewportWidth + 2) {
+        content.style.transform = 'none';
+        viewport.dataset.loopState = statePrefix + 'static';
+        return;
+      }
+
+      const primary = document.createElement('span');
+      primary.className = 'loop-primary';
+      primary.textContent = rawText;
+      const spacer = document.createElement('span');
+      spacer.className = 'loop-spacer';
+      spacer.setAttribute('aria-hidden', 'true');
+      spacer.textContent = FALLBACK_LOOP_SPACES;
+      const copy = document.createElement('span');
+      copy.className = 'loop-copy';
+      copy.setAttribute('aria-hidden', 'true');
+      copy.textContent = rawText;
+      content.replaceChildren(primary, spacer, copy);
+
+      const primaryRect = primary.getBoundingClientRect();
+      const copyRect = copy.getBoundingClientRect();
+      const rawStep = copyRect.left - primaryRect.left;
+      const spacerWidth = Math.ceil(spacer.getBoundingClientRect().width || 0);
+      const cycleDistance = rawStep > textWidth * 0.9 ? rawStep : textWidth + Math.max(24, spacerWidth);
+      const timing = buildFallbackLoopTiming(cycleDistance, lyricFontScale);
+
+      viewport.classList.add('marquee-loop');
+      viewport.dataset.loopState = statePrefix + Math.round(cycleDistance);
+      if (typeof content.animate === 'function') {
+        const anim = content.animate(
+          [
+            { transform: 'translate3d(0,0,0)', offset: 0 },
+            { transform: 'translate3d(0,0,0)', offset: timing.pauseOffset },
+            { transform: 'translate3d(' + timing.shiftPx + 'px,0,0)', offset: 1 }
+          ],
+          {
+            duration: timing.totalMs,
+            iterations: Infinity,
+            easing: 'linear'
+          }
+        );
+        fallbackLoopAnimations.set(viewport, anim);
+      }
+    }
+
+    function updateEmptyLineMarquee() {
+      if (emptyMarqueeFrame) cancelAnimationFrame(emptyMarqueeFrame);
+      const viewport = ui.lyrics.querySelector('.empty-marquee-viewport[data-loop-fallback="1"]');
+      if (!viewport) return;
+      emptyMarqueeFrame = requestAnimationFrame(() => {
+        emptyMarqueeFrame = 0;
+        if (document.body.classList.contains('compact')) {
+          cancelFallbackLoopAnimation(viewport);
+          return;
+        }
+        applyFallbackLoopMarquee(viewport, '.empty-scroll-text');
+      });
+    }
 
     function setCompactTiming(viewport, delay, timeBudget) {
       viewport.dataset.requestedDelay = String(delay);
@@ -717,9 +840,10 @@
       }
     }
 
-    function compactTextNode(className, text, delay, timeBudget, timedLine) {
+    function compactTextNode(className, text, delay, timeBudget, timedLine, loopFallback) {
       const viewport = document.createElement('span');
       viewport.className = className + ' compact-text-viewport';
+      if (loopFallback) viewport.dataset.loopFallback = '1';
       setCompactTiming(viewport, delay, timeBudget);
       const content = document.createElement('span');
       content.className = 'compact-scroll-text';
@@ -734,6 +858,7 @@
         });
       }else{
         content.textContent = text;
+        if (loopFallback) content.dataset.rawText = text;
       }
       viewport.appendChild(content);
       return viewport;
@@ -743,6 +868,7 @@
       if (compactMarqueeFrame) cancelAnimationFrame(compactMarqueeFrame);
       const viewports = ui.compactLyric.querySelectorAll('.compact-text-viewport');
       viewports.forEach(viewport => {
+        if (viewport.dataset.loopFallback === '1') return;
         viewport.classList.remove('marquee');
         viewport.style.removeProperty('--compact-shift');
         viewport.style.removeProperty('--compact-duration');
@@ -752,8 +878,17 @@
       });
       compactMarqueeFrame = requestAnimationFrame(() => {
         compactMarqueeFrame = 0;
-        if (!document.body.classList.contains('compact')) return;
+        if (!document.body.classList.contains('compact')) {
+          viewports.forEach(viewport => {
+            if (viewport.dataset.loopFallback === '1') cancelFallbackLoopAnimation(viewport);
+          });
+          return;
+        }
         viewports.forEach(viewport => {
+          if (viewport.dataset.loopFallback === '1') {
+            applyFallbackLoopMarquee(viewport, '.compact-scroll-text');
+            return;
+          }
           if (!viewport.clientWidth || !viewport.offsetHeight) return;
           if (viewport.classList.contains('compact-next-line')&&viewport.dataset.translation!=='1') return;
           if (viewport.dataset.wordTimed==='1') return;
@@ -781,13 +916,13 @@
       });
     }
 
-    function setCompactLyric(text, animate, followingText, currentTimeBudget, timedLine, secondaryIsTranslation) {
+    function setCompactLyric(text, animate, followingText, currentTimeBudget, timedLine, secondaryIsTranslation, loopFallback) {
       const value = String(text || fallbackTrackDisplay());
       const following = String(followingText || '').trim();
       const reading=pronunciationEnabled&&timedLine?String(timedLine.pronunciation||'').trim():'';
       const timingKey=timedLine&&Array.isArray(timedLine.words)&&timedLine.words.length?String(timedLine.t):'';
       const key = value + '\u0000' + following + '\u0000' + reading + '\u0000' + timingKey +
-        '\u0000' + (secondaryIsTranslation?'translation':'candidate');
+        '\u0000' + (secondaryIsTranslation?'translation':'candidate') + '\u0000' + (loopFallback?'loop':'once');
       if (key === compactLineKey && ui.compactLyric.children.length) {
         const current = ui.compactLyric.querySelector('.compact-line.current');
         const currentViewport = current && current.querySelector('.compact-line-text');
@@ -809,7 +944,7 @@
         next.classList.add('has-pronunciation');
         next.appendChild(compactTextNode('compact-pronunciation',reading,.65,currentTimeBudget));
       }
-      next.appendChild(compactTextNode('compact-line-text', value, .75, currentTimeBudget, timedLine));
+      next.appendChild(compactTextNode('compact-line-text', value, .75, currentTimeBudget, timedLine, loopFallback));
       if (following && (!reading || secondaryIsTranslation)) {
         const secondary=compactTextNode(
           'compact-next-line',
@@ -822,6 +957,7 @@
       }
 
       if (!animate || !previous) {
+        ui.compactLyric.querySelectorAll('.compact-text-viewport[data-loop-fallback="1"]').forEach(cancelFallbackLoopAnimation);
         ui.compactLyric.replaceChildren(next);
         updateCompactLayout();
         requestAnimationFrame(() => {
@@ -831,7 +967,10 @@
         return;
       }
 
-      ui.compactLyric.querySelectorAll('.compact-line:not(.current)').forEach(node => node.remove());
+      ui.compactLyric.querySelectorAll('.compact-line:not(.current)').forEach(node => {
+        node.querySelectorAll('.compact-text-viewport[data-loop-fallback="1"]').forEach(cancelFallbackLoopAnimation);
+        node.remove();
+      });
       ui.compactLyric.appendChild(next);
       next.getBoundingClientRect();
       requestAnimationFrame(() => {
@@ -843,7 +982,10 @@
       });
       compactCleanupTimer = setTimeout(() => {
         ui.compactLyric.querySelectorAll('.compact-line').forEach(node => {
-          if (node !== next) node.remove();
+          if (node !== next) {
+            node.querySelectorAll('.compact-text-viewport[data-loop-fallback="1"]').forEach(cancelFallbackLoopAnimation);
+            node.remove();
+          }
         });
       }, 400);
     }
@@ -1259,6 +1401,16 @@
         const value = JSON.parse(raw);
         if (value.schema !== LYRICS_CACHE_SCHEMA) return null;
         if (Date.now() - value.savedAt > 14 * 86400000) return null;
+        const filteredAlternatives = Array.isArray(value.alternatives)
+          ? value.alternatives.filter(candidate => candidate && isUsableLyricPayload(candidate.lyrics))
+          : null;
+        if (!isUsableLyricPayload(value.lyrics)) {
+          if (filteredAlternatives && filteredAlternatives.length) {
+            return { ...value, ...filteredAlternatives[0], alternatives: filteredAlternatives };
+          }
+          return null;
+        }
+        if (filteredAlternatives) value.alternatives = filteredAlternatives;
         return value;
       } catch (_) { return null; }
     }
@@ -1287,8 +1439,11 @@
 
     function isUsableLyricPayload(value) {
       if(typeof value!=='string')return false;
-      const normalized=value.trim().toLowerCase();
-      return !!normalized&&normalized!=='null'&&normalized!=='undefined';
+      const trimmed=value.trim();
+      const normalized=trimmed.toLowerCase();
+      if(!normalized||normalized==='null'||normalized==='undefined')return false;
+      if(trimmed.includes('纯音乐')||trimmed.includes('純音樂'))return false;
+      return true;
     }
 
     function lyricsCandidateSignature(candidates) {
@@ -1344,7 +1499,7 @@
           ui.source.textContent='未找到歌词';
           ui.source.title='未找到歌词';
           updateInfoMarquee(true);
-          renderLyrics([], fallbackTrackDisplay());
+          renderLyrics([], fallbackTrackDisplay(), true);
         }
       } catch (error) {
         if (error && error.name === 'AbortError') return;
@@ -1352,7 +1507,7 @@
           ui.source.textContent='未找到歌词';
           ui.source.title='歌词网络暂不可用';
           updateInfoMarquee(true);
-          renderLyrics([], fallbackTrackDisplay());
+          renderLyrics([], fallbackTrackDisplay(), true);
         }
       }
     }
@@ -1377,7 +1532,7 @@
         ui.source.textContent='未找到歌词';
         ui.source.title='未找到歌词';
         updateInfoMarquee(true);
-        renderLyrics([], fallbackTrackDisplay());
+        renderLyrics([], fallbackTrackDisplay(), true);
       }
     }
 
@@ -1392,6 +1547,7 @@
     }
 
     function completeWordLyrics(data,lines) {
+      if(!data||!isUsableLyricPayload(data.wordLyrics))return [];
       const words=parseWordLyrics(data.wordLyrics);
       const base=lines.length?lines:plainLyrics(data.lyrics);
       const length=rows=>rows.reduce((total,line)=>total+String(line.text||'').replace(/\s/g,'').length,0);
@@ -1455,7 +1611,7 @@
         ui.source.textContent='未找到歌词';
         ui.source.title='未找到歌词';
         updateInfoMarquee(true);
-        renderLyrics([],fallbackTrackDisplay());
+        renderLyrics([],fallbackTrackDisplay(),true);
         return;
       }
       const normalized=((Number(index)||0)%playback.candidates.length+playback.candidates.length)%playback.candidates.length;
@@ -1786,7 +1942,7 @@
         updateInfoMarquee(true);
         ui.cover.classList.remove('ready');
         ui.cover.removeAttribute('src');
-        renderLyrics([], '正在匹配歌词…');
+        renderLyrics([], '正在匹配歌词…', false);
         if (data.cover) setCover(data.cover, true);
         else setNeutralPalette();
         resolveTrack(playback.track, playback.artist, key, playback.requestId);
@@ -1863,6 +2019,7 @@
           updateHeaderMarquees();
           updateInfoMarquee(true);
           updateCompactMarquees();
+          updateEmptyLineMarquee();
         });
       });
       recenterTimer = setTimeout(() => {
@@ -1871,6 +2028,7 @@
         updateHeaderMarquees();
         updateInfoMarquee(true);
         updateCompactMarquees();
+        updateEmptyLineMarquee();
       }, 180);
     }
     function updateCompactLayout() {

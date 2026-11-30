@@ -1127,11 +1127,12 @@ class DirectLyricsRepository {
         return titleIdentityKey(title) == titleIdentityKey(track)
     }
 
-    private fun isUsableLyrics(value: String): Boolean {
+    internal fun isUsableLyrics(value: String): Boolean {
         val normalized = value.trim()
         if (normalized.isEmpty() || normalized.equals("null", true) ||
             normalized.equals("undefined", true)
         ) return false
+        if (normalized.contains("纯音乐") || normalized.contains("純音樂")) return false
 
         val meaningful = normalized.lineSequence()
             .map { it.replace(Regex("^(\\[[^]]+])+"), "").trim() }

@@ -1203,7 +1203,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="46dp"
                             android:layout_marginTop="12dp"
-                            android:text="当前版本 1.00 · 检查更新" />
+                            android:text="当前版本 1.01 · 检查更新" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 

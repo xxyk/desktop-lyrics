@@ -122,4 +122,112 @@ bgCtx.api.setBackgroundTransparency(100);
 assert.equal(styleProps.get('--bg-alpha'), '0.000', '100% transparency must be fully transparent');
 assert.equal(toggledClasses.get('bg-fully-transparent'), true);
 
-console.log('PASS: overlay features, no-lyrics fallback, default source, transparency scale, compact non-overflow fix');
+// 6. Test "纯音乐" payload rejection and cache filtering
+const cacheSlice = html.slice(
+  html.indexOf('    function cachedLyrics('),
+  html.indexOf('    function lyricsCandidateSignature(')
+);
+const storage = new Map();
+const cacheCtx = {
+  LYRICS_CACHE_SCHEMA: 4,
+  localStorage: {
+    getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+    setItem: (k, v) => storage.set(k, v),
+  },
+};
+vm.createContext(cacheCtx);
+vm.runInContext(cacheSlice, cacheCtx);
+
+assert.equal(cacheCtx.isUsableLyricPayload('[00:00]纯音乐，请欣赏'), false);
+assert.equal(cacheCtx.isUsableLyricPayload('[00:00]純音樂，請欣賞'), false);
+assert.equal(cacheCtx.isUsableLyricPayload('[00:01]普通歌词内容'), true);
+
+const cacheKey = 'song\u0000artist';
+storage.set(
+  'lobsta-lyrics:' + cacheCtx.hash(cacheKey),
+  JSON.stringify({
+    schema: 4,
+    savedAt: Date.now(),
+    lyrics: '[00:00]纯音乐，请欣赏',
+    alternatives: [{ source: 'QQ音乐', lyrics: '[00:00]本曲为纯音乐' }],
+  })
+);
+assert.equal(cacheCtx.cachedLyrics(cacheKey), null, 'stale instrumental cache must be ignored');
+
+// 7. Test no-lyrics fallback infinite marquee timing (spaces separator + 1s pause at start)
+const loopSlice = html.slice(
+  html.indexOf('    const FALLBACK_LOOP_SPACES ='),
+  html.indexOf('    function setCompactTiming(')
+);
+let recordedAnim = null;
+const makeFakeEl = (tag) => ({
+  tag,
+  className: '',
+  textContent: '',
+  attrs: {},
+  setAttribute(k, v) { this.attrs[k] = v; },
+  getBoundingClientRect() {
+    if (this.className === 'loop-primary') return { left: 0, width: 320 };
+    if (this.className === 'loop-spacer') return { left: 320, width: 48 };
+    if (this.className === 'loop-copy') return { left: 368, width: 320 };
+    return { left: 0, width: 0 };
+  },
+});
+const loopContent = {
+  dataset: {},
+  style: {},
+  textContent: 'Very Long Track Name - Very Long Artist Name',
+  scrollWidth: 320,
+  children: [],
+  getBoundingClientRect() { return { width: this.scrollWidth }; },
+  replaceChildren(...nodes) { this.children = nodes; },
+  animate(keyframes, options) {
+    recordedAnim = { keyframes, options, cancel() {} };
+    return recordedAnim;
+  },
+};
+const loopClasses = new Set();
+const loopViewport = {
+  clientWidth: 180,
+  offsetHeight: 36,
+  dataset: {},
+  classList: {
+    add: (c) => loopClasses.add(c),
+    remove: (c) => loopClasses.delete(c),
+  },
+  querySelector: () => loopContent,
+};
+const loopCtx = {
+  WeakMap,
+  lyricFontScale: 1,
+  document: { createElement: makeFakeEl },
+  ui: { lyrics: { querySelector: () => null } },
+  requestAnimationFrame: () => 1,
+  cancelAnimationFrame: () => {},
+};
+vm.createContext(loopCtx);
+vm.runInContext(loopSlice, loopCtx);
+
+const timing = loopCtx.buildFallbackLoopTiming(368, 1);
+assert.equal(timing.pauseMs, 1000);
+assert.equal(timing.pauseOffset, 1000 / timing.totalMs);
+assert.equal(timing.shiftPx, -368);
+
+loopCtx.applyFallbackLoopMarquee(loopViewport, '.empty-scroll-text');
+assert.ok(loopClasses.has('marquee-loop'), 'overflowing fallback must activate marquee-loop');
+assert.equal(loopContent.children[1].textContent, loopCtx.FALLBACK_LOOP_SPACES);
+assert.ok(loopCtx.FALLBACK_LOOP_SPACES.length >= 4, 'separator must use multiple spaces');
+assert.equal(recordedAnim.options.iterations, Infinity);
+assert.equal(recordedAnim.keyframes[0].transform, 'translate3d(0,0,0)');
+assert.equal(recordedAnim.keyframes[1].transform, 'translate3d(0,0,0)');
+assert.equal(Math.round(recordedAnim.keyframes[1].offset * recordedAnim.options.duration), 1000);
+assert.equal(recordedAnim.keyframes[2].transform, 'translate3d(-368px,0,0)');
+
+recordedAnim = null;
+loopViewport.clientWidth = 400;
+loopContent.scrollWidth = 320;
+loopCtx.applyFallbackLoopMarquee(loopViewport, '.empty-scroll-text');
+assert.ok(!loopClasses.has('marquee-loop'), 'non-overflowing fallback must not loop');
+assert.equal(recordedAnim, null, 'non-overflowing fallback must not start animation');
+
+console.log('PASS: overlay features, no-lyrics fallback, default source, transparency scale, compact non-overflow fix, instrumental filter, fallback marquee');

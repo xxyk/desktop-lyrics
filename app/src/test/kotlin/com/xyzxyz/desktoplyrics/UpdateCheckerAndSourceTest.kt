@@ -39,4 +39,18 @@ class UpdateCheckerAndSourceTest {
         assertTrue(repo.qualityRank(netease, "auto") > repo.qualityRank(lrclib, "auto"))
         assertTrue(repo.qualityRank(lrclib, "LRCLIB") > repo.qualityRank(netease, "LRCLIB"))
     }
+
+    @Test
+    fun lyricsContainingInstrumentalMarkerAreTreatedAsUnmatched() {
+        val repo = DirectLyricsRepository()
+        assertFalse(repo.isUsableLyrics("[00:00.00]纯音乐，请欣赏"))
+        assertFalse(repo.isUsableLyrics("[00:00.00]純音樂，請欣賞"))
+        assertFalse(
+            repo.isUsableLyrics(
+                "[00:01.00]这是一段很长的纯音乐伴奏提示文案\n" +
+                    "[00:10.00]感谢您的聆听与支持请欣赏完整旋律"
+            )
+        )
+        assertTrue(repo.isUsableLyrics("[00:01.00]夜に駆ける\n[00:05.00]騒がしい日々に"))
+    }
 }

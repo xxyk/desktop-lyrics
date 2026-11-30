@@ -54,6 +54,6 @@ Open in Android Studio or run with JDK 17 and Android SDK (`compileSdk 34`):
 
 ## Project information
 
-- Current version: `1.00` (`versionCode 100`)
+- Current version: `1.01` (`versionCode 101`)
 - Android package: `com.xyzxyz.desktoplyrics`
 - Repository: <https://github.com/xxyk/desktop-lyrics>
