@@ -69,22 +69,15 @@
       background:var(--solid-bg-color, #121212);
     }
     body.background-solid #solid-bg { display:block; }
-    #fluid {
-      position:absolute; inset:0; width:100%; height:100%; z-index:0;
-      display:none;
-      opacity:1; transition:opacity 1.4s ease, filter .35s ease;
-      filter:saturate(1.0) contrast(1.0);
-    }
-    body.background-medium #fluid,body.background-high #fluid { display:block; }
-    body.background-medium #fluid { filter:saturate(1.0) contrast(1.02) brightness(1.0); }
-    body.background-high #fluid { filter:saturate(1.52) contrast(1.16) brightness(.92); }
     #low-fluid {
       position:absolute; inset:0; z-index:0; display:none; overflow:hidden;
       background:#1d2030; contain:strict;
       opacity:1;
-      filter:saturate(.54) brightness(1.22) contrast(.88);
+      transition:filter .35s ease;
     }
-    body.background-low #low-fluid { display:block; }
+    body.background-low #low-fluid { display:block; filter:saturate(.54) brightness(1.22) contrast(.88); }
+    body.background-medium #low-fluid { display:block; filter:saturate(1.0) contrast(1.04) brightness(1.0); }
+    body.background-high #low-fluid { display:block; filter:saturate(1.52) contrast(1.16) brightness(.92); }
     .low-field {
       position:absolute; inset:-30%; opacity:0;
       overflow:hidden; transform:translateZ(0);
@@ -94,35 +87,22 @@
     .low-field.active { opacity:1; }
     .low-blob {
       position:absolute; display:block; width:118%; height:118%; border-radius:50%;
-      opacity:.78; will-change:transform; transform:translate3d(0,0,0);
+      opacity:.78;
     }
     .low-blob.one {
       left:-38%; top:-34%;
       background:radial-gradient(circle,rgba(var(--l1),.96) 0%,rgba(var(--l3),.64) 30%,rgba(var(--l3),.30) 61%,rgba(var(--l3),0) 100%);
-      animation:lowDriftOne 27s ease-in-out infinite alternate;
+      transform:translate3d(4%,4%,0) scale(1.06);
     }
     .low-blob.two {
       right:-42%; top:-3%;
       background:radial-gradient(circle,rgba(var(--l2),.94) 0%,rgba(var(--l5),.60) 31%,rgba(var(--l5),.28) 63%,rgba(var(--l5),0) 100%);
-      animation:lowDriftTwo 33s ease-in-out infinite alternate;
+      transform:translate3d(-6%,4%,0) scale(1.05);
     }
     .low-blob.three {
       left:-2%; bottom:-52%;
       background:radial-gradient(circle,rgba(var(--l4),.94) 0%,rgba(var(--l6),.60) 32%,rgba(var(--l6),.28) 64%,rgba(var(--l6),0) 100%);
-      animation:lowDriftThree 30s ease-in-out infinite alternate;
-    }
-    .low-field:not(.active) .low-blob,body.paused .low-blob { animation-play-state:paused; }
-    @keyframes lowDriftOne {
-      from { transform:translate3d(-2%,-2%,0) scale(1.03); }
-      to { transform:translate3d(17%,14%,0) scale(1.12); }
-    }
-    @keyframes lowDriftTwo {
-      from { transform:translate3d(3%,-4%,0) scale(1.10); }
-      to { transform:translate3d(-18%,13%,0) scale(1.01); }
-    }
-    @keyframes lowDriftThree {
-      from { transform:translate3d(-7%,4%,0) scale(1.06); }
-      to { transform:translate3d(12%,-16%,0) scale(1.14); }
+      transform:translate3d(2%,-4%,0) scale(1.08);
     }
     .shade {
       position:absolute; inset:0; z-index:1; pointer-events:none;
@@ -320,7 +300,6 @@
       font-variant-numeric:tabular-nums; white-space:nowrap;
     }
     .progress-time.total { text-align:right; }
-    body.paused #fluid { opacity:.75; }
     body.background-transparent #bg-stage,
     body.bg-fully-transparent #bg-stage { display:none; }
     body.background-transparent .surface,
@@ -393,7 +372,6 @@
 <body class="background-transparent">
   <div id="bg-stage" aria-hidden="true">
     <div id="solid-bg"></div>
-    <canvas id="fluid"></canvas>
     <div id="low-fluid">
       <div class="low-field low-field-a active">
         <i class="low-blob one"></i><i class="low-blob two"></i><i class="low-blob three"></i>
@@ -442,7 +420,7 @@
         </div>
         <div class="lyrics-column">
           <div class="lyrics-viewport" id="lyrics-viewport">
-            <div id="lyrics"><div class="line loading">正在匹配歌词…</div></div>
+            <div id="lyrics"></div>
           </div>
           <div class="compact-lyric" id="compact-lyric"></div>
         </div>
@@ -685,8 +663,20 @@
       playback.lyrics = lines || [];
       playback.active = -1;
       if (!playback.lyrics.length) {
-        const emptyText = message || fallbackTrackDisplay();
         const loopFallback = isFallback !== undefined ? !!isFallback : (!message || message === fallbackTrackDisplay());
+        if (!message && !loopFallback) {
+          ui.lyrics.classList.remove('plain-mode','plain-scrolling');
+          ui.lyrics.innerHTML = '';
+          ui.lyrics.style.transform = 'translateY(0)';
+          clearCompactLyric();
+          requestAnimationFrame(()=>requestAnimationFrame(()=>{
+            if(relayoutEpoch!==lyricsRelayoutEpoch)return;
+            lyricsTrackingSuspended=false;
+            ui.lyrics.classList.remove('manual-dragging');
+          }));
+          return;
+        }
+        const emptyText = message || fallbackTrackDisplay();
         ui.lyrics.classList.remove('plain-mode','plain-scrolling');
         ui.lyrics.innerHTML = loopFallback
           ? '<div class="line empty no-lyrics-fallback"><span class="empty-marquee-viewport" data-loop-fallback="1"><span class="empty-scroll-text">' + escapeHtml(emptyText) + '</span></span></div>'
@@ -914,6 +904,13 @@
           viewport.classList.add('marquee');
         });
       });
+    }
+
+    function clearCompactLyric() {
+      compactLineKey = '';
+      clearTimeout(compactCleanupTimer);
+      ui.compactLyric.querySelectorAll('.compact-text-viewport[data-loop-fallback="1"]').forEach(cancelFallbackLoopAnimation);
+      ui.compactLyric.replaceChildren();
     }
 
     function setCompactLyric(text, animate, followingText, currentTimeBudget, timedLine, secondaryIsTranslation, loopFallback) {
@@ -1556,6 +1553,12 @@
       return words;
     }
 
+    function sourcePriority(source) {
+      if (source === 'QQ音乐') return 200000;
+      if (source === '网易云音乐') return 100000;
+      return 0;
+    }
+
     function candidateQuality(data) {
       const lines=parseLrc(data.lyrics);
       const words=completeWordLyrics(data,lines);
@@ -1565,7 +1568,7 @@
       const translated=attachTranslations(lines.length?lines:words,data.translatedLyrics);
       const translationCoverage=Math.min(1,translated.filter(line=>line.translation).length/count);
       const score=Number(data.matchScore)||0;
-      return (score>=95?200000:100000)+score*100+
+      return (score>=95?2000000:1000000)+sourcePriority(data.source)+score*100+
         (translationMode==='original'?wordCoverage*30000:translationCoverage*20000+wordCoverage*10000);
     }
 
@@ -1631,7 +1634,7 @@
       const plainMode=!wordTimed.length&&!lineTimed.length;
       const base=wordTimed.length?wordTimed:(lineTimed.length?lineTimed:plainLyrics(data.lyrics));
       ui.lyrics.classList.toggle('plain-mode',plainMode);
-      renderLyrics(attachTranslations(attachTranslations(base,data.translatedLyrics),data.romanizedLyrics,"pronunciation"),data.lyrics?'':fallbackTrackDisplay());
+      renderLyrics(attachTranslations(attachTranslations(base,data.translatedLyrics),data.romanizedLyrics,"pronunciation"),data.lyrics?'':fallbackTrackDisplay(),!data.lyrics);
       if((!playback.durationMs||playback.durationMs<1000)&&Number(data.duration)>0)playback.durationMs=Number(data.duration);
       if(data.cover)setCover(data.cover,false);
       ui.source.textContent=data.source||'歌词源';
@@ -1865,7 +1868,6 @@
     function applyPalette(palette) {
       const colors=[palette.c1,palette.c2,palette.c3,palette.c4,palette.c5,palette.c6];
       colors.slice(0,4).forEach((c,i)=>document.documentElement.style.setProperty('--c'+(i+1),c.join(',')));
-      fluidPalette=colors.map(c=>c.map(value=>value/255));
       updateLowLoadPalette(colors);
     }
 
@@ -1938,11 +1940,11 @@
         playback.cover = '';
         playback.coverIsNative = false;
         ui.source.textContent = '正在搜索';
-        ui.source.title = '正在匹配歌词源';
+        ui.source.title = '正在搜索歌词源';
         updateInfoMarquee(true);
         ui.cover.classList.remove('ready');
         ui.cover.removeAttribute('src');
-        renderLyrics([], '正在匹配歌词…', false);
+        renderLyrics([], '', false);
         if (data.cover) setCover(data.cover, true);
         else setNeutralPalette();
         resolveTrack(playback.track, playback.artist, key, playback.requestId);
@@ -2114,8 +2116,6 @@
         document.body.classList.toggle('background-medium', backgroundMode === 'medium');
         document.body.classList.toggle('background-high', backgroundMode === 'high');
         document.body.classList.toggle('background-solid', backgroundMode === 'solid');
-        if(!overlayHidden&&(backgroundMode==='medium'||backgroundMode==='high'))ensureFluidRenderer();
-        else if(fluidRenderer)fluidRenderer.stop();
       },
       setBackgroundTransparency(percent) {
         const value = Math.max(0, Math.min(100, Number(percent)));
@@ -2132,8 +2132,6 @@
       },
       setOverlayHidden(hidden) {
         overlayHidden = !!hidden;
-        if (!overlayHidden && (backgroundMode === 'medium' || backgroundMode === 'high')) ensureFluidRenderer();
-        else if (fluidRenderer) fluidRenderer.stop();
       },
       setDefaultLyricSource(source) {
         const allowed = ['auto', 'QQ音乐', '网易云音乐', 'LRCLIB'];
@@ -2143,115 +2141,6 @@
       }
     };
 
-    let fluidPalette = [
-      [.24,.24,.24],[.18,.18,.18],[.12,.12,.12],[.29,.29,.29],[.35,.35,.35],[.20,.20,.20]
-    ];
-    let fluidRenderer=null;
-    function ensureFluidRenderer() {
-      if(fluidRenderer){fluidRenderer.start();return;}
-      const canvas = $('fluid');
-      const gl = canvas.getContext('webgl',{alpha:false,depth:false,antialias:false,preserveDrawingBuffer:false}) ||
-        canvas.getContext('experimental-webgl',{alpha:false,depth:false,antialias:false,preserveDrawingBuffer:false});
-      if (!gl) {fluidRenderer={start(){},stop(){}};return;}
-      const vertex = 'attribute vec2 position;void main(){gl_Position=vec4(position,0.0,1.0);}';
-      const fragment = `precision highp float;
-        uniform vec2 u_resolution;
-        uniform float u_time;
-        uniform vec3 u_colors[6];
-        vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
-        vec2 mod289(vec2 x){return x-floor(x*(1.0/289.0))*289.0;}
-        vec3 permute(vec3 x){return mod289(((x*34.0)+1.0)*x);}
-        float snoise(vec2 v){
-          const vec4 C=vec4(0.211324865405187,0.366025403784439,-0.577350269189626,0.024390243902439);
-          vec2 i=floor(v+dot(v,C.yy));
-          vec2 x0=v-i+dot(i,C.xx);
-          vec2 i1=(x0.x>x0.y)?vec2(1.0,0.0):vec2(0.0,1.0);
-          vec4 x12=x0.xyxy+C.xxzz;
-          x12.xy-=i1;
-          i=mod289(i);
-          vec3 p=permute(permute(i.y+vec3(0.0,i1.y,1.0))+i.x+vec3(0.0,i1.x,1.0));
-          vec3 m=max(0.5-vec3(dot(x0,x0),dot(x12.xy,x12.xy),dot(x12.zw,x12.zw)),0.0);
-          m=m*m;m=m*m;
-          vec3 x=2.0*fract(p*C.www)-1.0;
-          vec3 h=abs(x)-0.5;
-          vec3 ox=floor(x+0.5);
-          vec3 a0=x-ox;
-          m*=1.79284291400159-0.85373472095314*(a0*a0+h*h);
-          vec3 g;
-          g.x=a0.x*x0.x+h.x*x0.y;
-          g.yz=a0.yz*x12.xz+h.yz*x12.yw;
-          return 130.0*dot(m,g);
-        }
-        void main(){
-          vec2 uv=gl_FragCoord.xy/u_resolution.xy;
-          float t=u_time*0.15;
-          float n1=snoise(uv*1.5+t*0.5);
-          float n2=snoise(uv*1.0-t*0.3+vec2(12.3,45.6));
-          vec2 warpedUv=uv+vec2(n1,n2)*0.3;
-          vec2 p1=vec2(snoise(vec2(t*0.3,11.0)),snoise(vec2(13.0,t*0.25)))*0.9+0.5;
-          vec2 p2=vec2(snoise(vec2(t*0.2,22.0)),snoise(vec2(24.0,t*0.28)))*0.9+0.5;
-          vec2 p3=vec2(snoise(vec2(t*0.25,33.0)),snoise(vec2(35.0,t*0.22)))*0.9+0.5;
-          vec2 p4=vec2(snoise(vec2(t*0.35,44.0)),snoise(vec2(46.0,t*0.20)))*0.9+0.5;
-          vec2 p5=vec2(snoise(vec2(t*0.15,55.0)),snoise(vec2(57.0,t*0.30)))*0.9+0.5;
-          vec2 p6=vec2(snoise(vec2(t*0.28,66.0)),snoise(vec2(68.0,t*0.26)))*0.9+0.5;
-          float r1=snoise(vec2(t*0.5,71.0))*0.35+1.1;
-          float r2=snoise(vec2(t*0.4,72.0))*0.35+1.1;
-          float r3=snoise(vec2(t*0.6,73.0))*0.35+1.1;
-          float r4=snoise(vec2(t*0.3,74.0))*0.35+1.1;
-          float r5=snoise(vec2(t*0.5,75.0))*0.35+1.1;
-          float r6=snoise(vec2(t*0.4,76.0))*0.35+1.1;
-          float w1=pow(max(0.0,r1-distance(warpedUv,p1)),3.2);
-          float w2=pow(max(0.0,r2-distance(warpedUv,p2)),3.2);
-          float w3=pow(max(0.0,r3-distance(warpedUv,p3)),3.2);
-          float w4=pow(max(0.0,r4-distance(warpedUv,p4)),3.2);
-          float w5=pow(max(0.0,r5-distance(warpedUv,p5)),3.2);
-          float w6=pow(max(0.0,r6-distance(warpedUv,p6)),3.2);
-          float totalW=w1+w2+w3+w4+w5+w6;
-          float voidWeight=max(0.0,0.1-totalW);
-          float sum=totalW+voidWeight;
-          vec3 finalColor=(u_colors[0]*(w1+voidWeight)+u_colors[1]*w2+u_colors[2]*w3+u_colors[3]*w4+u_colors[4]*w5+u_colors[5]*w6)/sum;
-          gl_FragColor=vec4(finalColor,1.0);
-        }`;
-      const compileShader=(type,source)=>{
-        const value=gl.createShader(type);gl.shaderSource(value,source);gl.compileShader(value);
-        if(!gl.getShaderParameter(value,gl.COMPILE_STATUS)){console.error(gl.getShaderInfoLog(value));gl.deleteShader(value);return null;}
-        return value;
-      };
-      const vertexShader=compileShader(gl.VERTEX_SHADER,vertex),fragmentShader=compileShader(gl.FRAGMENT_SHADER,fragment);
-      if(!vertexShader||!fragmentShader)return;
-      const program=gl.createProgram();gl.attachShader(program,vertexShader);gl.attachShader(program,fragmentShader);gl.linkProgram(program);
-      if(!gl.getProgramParameter(program,gl.LINK_STATUS)){console.error(gl.getProgramInfoLog(program));return;}
-      gl.useProgram(program);
-      const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
-      const loc=gl.getAttribLocation(program,'position');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-      const resolution=gl.getUniformLocation(program,'u_resolution'),time=gl.getUniformLocation(program,'u_time'),colors=gl.getUniformLocation(program,'u_colors');
-      function resize(){canvas.width=Math.max(1,innerWidth/2);canvas.height=Math.max(1,innerHeight/2);gl.viewport(0,0,canvas.width,canvas.height);gl.uniform2f(resolution,canvas.width,canvas.height);}
-      addEventListener('resize',resize);resize();const started=performance.now();
-      let drawRequest=0,drawTimer=0;
-      function scheduleDraw(){
-        if(overlayHidden||(backgroundMode!=='medium'&&backgroundMode!=='high'))return;
-        const playing=playback.state==='playing';
-        const targetFps=backgroundMode==='medium'?(playing?30:8):(playing?0:15);
-        if(targetFps===0){drawRequest=requestAnimationFrame(draw);return;}
-        drawTimer=setTimeout(()=>{drawTimer=0;drawRequest=requestAnimationFrame(draw);},1000/targetFps);
-      }
-      function draw(now){
-        drawRequest=0;
-        if(overlayHidden||(backgroundMode!=='medium'&&backgroundMode!=='high'))return;
-        gl.uniform1f(time,(now-started)/1000);
-        gl.uniform3fv(colors,new Float32Array(fluidPalette.flat()));
-        gl.drawArrays(gl.TRIANGLES,0,6);
-        scheduleDraw();
-      }
-      fluidRenderer={
-        start(){if(!drawRequest&&!drawTimer&&!overlayHidden&&(backgroundMode==='medium'||backgroundMode==='high'))scheduleDraw();},
-        stop(){
-          if(drawRequest){cancelAnimationFrame(drawRequest);drawRequest=0;}
-          if(drawTimer){clearTimeout(drawTimer);drawTimer=0;}
-        }
-      };
-      fluidRenderer.start();
-    }
     setNeutralPalette();
     requestAnimationFrame(frame);
   })();

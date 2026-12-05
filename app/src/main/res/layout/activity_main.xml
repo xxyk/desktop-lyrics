@@ -909,7 +909,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
-                            android:text="打开软件时直接开启歌词"
+                            android:text="启动软件时自动开启歌词监听"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="14sp" />
 
@@ -918,7 +918,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="播放暂停时自动隐藏歌词"
+                            android:text="无播放或暂停时自动隐藏悬浮窗"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="14sp" />
 
@@ -1203,7 +1203,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="46dp"
                             android:layout_marginTop="12dp"
-                            android:text="当前版本 1.01 · 检查更新" />
+                            android:text="当前版本 1.02 · 检查更新" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -1238,7 +1238,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
                             android:lineSpacingExtra="4dp"
-                            android:text="• 展开与折叠：点击缩放按钮切换展开/折叠模式，双击进入全屏；展开模式右上角按键与折叠模式两侧按键均默认隐藏，点击或轻触悬浮窗即可显示。未锁定长宽时，可在悬浮窗四边/四角直接拖动调整宽高，也可使用设置页的宽高滑块与“复位长宽”。\n• 歌词操作：支持拖动底部进度条、点击带时间轴的歌词行跳转播放位置。单击歌词源按钮切换来源，双击重匹配并记忆，长按恢复自动匹配；未找到歌词时显示“歌曲 - 艺术家”。\n• 背景与透明度：背景“浅/中/浓”仅调节色彩浓淡，背景透明度 0% 为不透明（默认），100% 为全透明。\n• 快捷控制：开启“播放暂停时自动隐藏”后，主界面的强制显示、通知栏“显示/隐藏歌词”按钮以及下拉快捷面板磁贴均拥有更高优先级。\n• 第三方桌面快捷方式：支持嘟嘟桌面等第三方启动器通过系统快捷方式选择“开启桌面歌词”（Activity：com.xyzxyz.desktoplyrics.StartLyricsShortcutActivity），单次点击即可直接开启歌词。"
+                            android:text="• 展开与折叠：点击缩放按钮切换展开/折叠模式，双击进入全屏；展开模式右上角按键与折叠模式两侧按键均默认隐藏，点击或轻触悬浮窗即可显示。未锁定长宽时，可在悬浮窗四边/四角直接拖动调整宽高，也可使用设置页的宽高滑块与“复位长宽”。\n• 歌词操作：支持拖动底部进度条、点击带时间轴的歌词行跳转播放位置。单击歌词源按钮切换来源，双击重匹配并记忆，长按恢复自动匹配；未找到歌词时显示“歌曲 - 艺术家”。\n• 背景与透明度：背景“浅/中/浓”仅静态调节封面色彩浓淡，背景透明度 0% 为不透明（默认），100% 为全透明。\n• 监听与快捷控制：软件启动后默认开启媒体监听并隐藏悬浮窗，有播放时自动显示，无播放或暂停时保持隐藏；主界面的强制显示、通知栏“显示/隐藏歌词”按钮以及下拉快捷面板磁贴均拥有更高优先级。\n• 第三方桌面快捷方式：支持嘟嘟桌面等第三方启动器通过系统快捷方式选择“开启桌面歌词”（Activity：com.xyzxyz.desktoplyrics.StartLyricsShortcutActivity），单次点击即可直接开启歌词。"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="13sp" />
                     </LinearLayout>

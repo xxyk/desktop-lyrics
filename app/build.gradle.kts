@@ -20,13 +20,18 @@ android {
         applicationId = "com.xyzxyz.desktoplyrics"
         minSdk = 26
         targetSdk = 34
-        versionCode = 101
-        versionName = "1.01"
+        versionCode = 102
+        versionName = "1.02"
 
-        // Public APK targets modern Android phones. Keeping only 64-bit ARM
-        // avoids packaging three unused copies of ML Kit's native translator.
-        ndk {
-            abiFilters += listOf("arm64-v8a")
+        // ABI splits for armeabi-v7a, arm64-v8a, x86_64, and a universal APK
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86_64")
+            isUniversalApk = true
         }
     }
 

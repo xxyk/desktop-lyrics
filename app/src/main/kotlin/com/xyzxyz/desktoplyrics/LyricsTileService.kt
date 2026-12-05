@@ -61,7 +61,7 @@ class LyricsTileService : TileService() {
             if (Build.VERSION.SDK_INT >= 29) {
                 subtitle = when {
                     visible -> "显示中"
-                    autoHidden -> "已隐藏(暂停)"
+                    autoHidden -> "监听中(已隐藏)"
                     running -> "已隐藏"
                     else -> "已关闭"
                 }

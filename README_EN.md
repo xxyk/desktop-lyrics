@@ -24,12 +24,12 @@ The app queries public lyrics providers directly without a private backend. This
 - **Material 3 Orange Design**: Full Material 3 DayNight UI with **System / Light / Dark** theme switching.
 - **Two-Tab Main Interface**: Separates **Lyrics Settings** from **System & Guide** (permissions, theme selector, update checker targeting `github.com/xxyk/desktop-lyrics`, and usage notes).
 - **Dedicated Expanded / Compact Tabs**: Configure width, height, size lock/reset, background style, background transparency, solid background color, font size, lyric color, and text stroke independently for Expanded and Compact modes.
-- **5 Background Styles + Transparency**: Choose **Transparent / Light (浅) / Medium (中) / Rich (浓) / Solid (单色)** where Light/Medium/Rich adjust color tone only; adjust background transparency from **0% (opaque, default)** to **100% (fully transparent)**, with custom RGB solid colors.
+- **5 Static Background Styles + Transparency**: Choose **Transparent / Light (浅) / Medium (中) / Rich (浓) / Solid (单色)** where Light/Medium/Rich statically adjust album-tinted color tone only; adjust background transparency from **0% (opaque, default)** to **100% (fully transparent)**, with custom RGB solid colors.
 - **1280×720 10-inch Touch Ergonomics & Edge Resizing**: Removed play/pause/next/prev transport controls and volume indicator from the overlay; source button shows fixed-width provider names (`网易云音乐` / `QQ音乐` / `LRCLIB`) clipped cleanly when narrow without scrolling or window distortion. Drag window edges/corners directly or use settings sliders to resize both width and height, with per-mode lock and reset.
 - **Auto-Hiding Controls**: Both Expanded top-right buttons and split Compact left/right buttons hide automatically by default and reveal on touch; fixes slight unintended horizontal scroll on short non-overflowing compact lines.
 - **Friendly Fallback**: Displays **`Track - Artist`** when no lyrics are found.
-- **Auto-Hide on Pause & Priority Controls**: Optional auto-hide when playback pauses, with **force-open** in MainActivity and higher-priority quick show/hide controls in both the **notification bar** and **Quick Settings tile**.
-- **Default Source & Auto-Open on Launch**: Select a preferred default lyrics source (`Auto`, `QQ Music`, `NetEase`, `LRCLIB`) and optionally launch the overlay automatically when opening the app.
+- **Hidden Startup Monitoring & Priority Controls**: Starts background media monitoring on launch with the overlay hidden by default—showing automatically when playback starts and staying hidden when idle or paused—with **force-open** in MainActivity and higher-priority quick show/hide controls in both the **notification bar** and **Quick Settings tile**.
+- **Lyric Source Priority**: Automatic matching prioritizes **QQ Music → NetEase Cloud Music → LRCLIB**, with optional manual default source selection (`Auto`, `QQ Music`, `NetEase`, `LRCLIB`).
 - **Third-Party Launcher Shortcut (`StartLyricsShortcutActivity`)**: Supports `ACTION_CREATE_SHORTCUT` and one-tap launching for third-party launchers such as 嘟嘟桌面.
 
 ## Permissions and privacy
@@ -54,6 +54,6 @@ Open in Android Studio or run with JDK 17 and Android SDK (`compileSdk 34`):
 
 ## Project information
 
-- Current version: `1.01` (`versionCode 101`)
+- Current version: `1.02` (`versionCode 102`)
 - Android package: `com.xyzxyz.desktoplyrics`
 - Repository: <https://github.com/xxyk/desktop-lyrics>

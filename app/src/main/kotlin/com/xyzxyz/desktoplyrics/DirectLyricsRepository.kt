@@ -153,7 +153,7 @@ class DirectLyricsRepository {
             "Lyrics identity bridge ${track.take(40)} / ${artist.take(32)} -> " +
                 "${identity.track.take(40)} / ${identity.artist.take(32)}"
         )
-        val retrySources = setOf("网易云音乐", "QQ音乐", "LRCLIB").filter { source ->
+        val retrySources = setOf("QQ音乐", "网易云音乐", "LRCLIB").filter { source ->
             current.none { it.source == source } || current.any { it.source == source && needsEnrichment(it) }
         }.toSet()
         val retried = resolveFromProviders(identity.track, identity.artist, expectedDurationMs, retrySources, preferredSource)
@@ -166,7 +166,7 @@ class DirectLyricsRepository {
     }
 
     private fun resolveFromProviders(track: String, artist: String, expectedDurationMs: Long,
-                                     sources: Set<String> = setOf("网易云音乐", "QQ音乐", "LRCLIB"),
+                                     sources: Set<String> = setOf("QQ音乐", "网易云音乐", "LRCLIB"),
                                      preferredSource: String = "auto"): Result {
         val available = ConcurrentHashMap<String, Result>()
         val remember: (Result) -> Unit = { result ->
@@ -177,9 +177,6 @@ class DirectLyricsRepository {
         val completion = ExecutorCompletionService<Result?>(executor)
         val futures = listOfNotNull(
             runCatching { completion.submit(Callable {
-                if ("LRCLIB" in sources) querySource("LRCLIB", track) { queryLrcLib(track, artist, expectedDurationMs) } else null
-            }) }.getOrNull(),
-            runCatching { completion.submit(Callable {
                 if ("QQ音乐" in sources) querySource("QQ", track) {
                     queryQqMusic(track, artist, includeLyrics = true, expectedDurationMs, remember)
                 } else null
@@ -188,6 +185,9 @@ class DirectLyricsRepository {
                 if ("网易云音乐" in sources) querySource("NetEase", track) {
                     queryNetEase(track, artist, includeLyrics = true, expectedDurationMs, remember)
                 } else null
+            }) }.getOrNull(),
+            runCatching { completion.submit(Callable {
+                if ("LRCLIB" in sources) querySource("LRCLIB", track) { queryLrcLib(track, artist, expectedDurationMs) } else null
             }) }.getOrNull()
         )
         if (futures.isEmpty()) return Result()
@@ -1104,19 +1104,20 @@ class DirectLyricsRepository {
         val preferenceBonus = if (preferredSource != "auto" &&
             result.source == preferredSource &&
             result.score >= MIN_ACCEPTABLE_SCORE
-        ) 50_000 else 0
-        return confidenceBand * 100_000 +
-        preferenceBonus +
-        coverage(result.lyrics, result.translatedLyrics) * 200 +
-        coverage(result.lyrics, result.wordLyrics) * 100 +
-        coverage(result.lyrics, result.romanizedLyrics) * 50 +
-        result.score * 100 +
-        lyricBodyScore(result.lyrics) +
-        when (result.source) {
-            "网易云音乐" -> 4
-            "QQ音乐" -> 2
+        ) 500_000 else 0
+        val sourcePriorityBonus = when (result.source) {
+            "QQ音乐" -> 200_000
+            "网易云音乐" -> 100_000
             else -> 0
         }
+        return confidenceBand * 1_000_000 +
+            preferenceBonus +
+            sourcePriorityBonus +
+            coverage(result.lyrics, result.translatedLyrics) * 200 +
+            coverage(result.lyrics, result.wordLyrics) * 100 +
+            coverage(result.lyrics, result.romanizedLyrics) * 50 +
+            result.score * 100 +
+            lyricBodyScore(result.lyrics)
     }
 
     private fun isTitleOnlyLyrics(value: String, track: String): Boolean {

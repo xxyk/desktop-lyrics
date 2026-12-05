@@ -111,6 +111,8 @@ class MainActivity : AppCompatActivity() {
     private var overlayStateReceiverRegistered = false
     private var suppressControlCallbacks = false
     private var isTrackingSizeSlider = false
+    private var autoStartedOnLaunch = false
+    private var userStoppedServiceInSession = false
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -153,14 +155,8 @@ class MainActivity : AppCompatActivity() {
         syncAllUiFromPrefs()
         checkForUpdates(manual = false)
 
-        if (savedInstanceState == null &&
-            overlayPrefs.getBoolean(LyricsOverlayService.PREF_AUTO_OPEN_ON_LAUNCH, false) &&
-            !LyricsOverlayService.isRunning &&
-            hasNotificationListenerAccess() &&
-            hasOverlayPermission()
-        ) {
-            val autoHide = overlayPrefs.getBoolean(LyricsOverlayService.PREF_AUTO_HIDE_ON_PAUSE, false)
-            startLyricsOverlay(forceShow = !autoHide)
+        if (savedInstanceState == null) {
+            maybeAutoStartMonitoring()
         }
     }
 
@@ -238,6 +234,7 @@ class MainActivity : AppCompatActivity() {
             val running = LyricsOverlayService.isRunning
             val visible = LyricsOverlayService.isOverlayVisible
             if (running && visible) {
+                userStoppedServiceInSession = true
                 stopService(Intent(this, LyricsOverlayService::class.java).apply {
                     action = LyricsOverlayService.ACTION_STOP
                 })
@@ -245,6 +242,7 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             if (running && !visible) {
+                userStoppedServiceInSession = false
                 ContextCompat.startForegroundService(
                     this,
                     Intent(this, LyricsOverlayService::class.java).apply {
@@ -270,10 +268,12 @@ class MainActivity : AppCompatActivity() {
                 )
                 return@setOnClickListener
             }
+            userStoppedServiceInSession = false
             startLyricsOverlay(forceShow = true)
         }
 
         btnStopService.setOnClickListener {
+            userStoppedServiceInSession = true
             stopService(Intent(this, LyricsOverlayService::class.java).apply {
                 action = LyricsOverlayService.ACTION_STOP
             })
@@ -574,6 +574,29 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         syncAllUiFromPrefs()
+        maybeAutoStartMonitoring()
+    }
+
+    private fun maybeAutoStartMonitoring() {
+        if (autoStartedOnLaunch || userStoppedServiceInSession) return
+        if (!overlayPrefs.getBoolean(
+                LyricsOverlayService.PREF_AUTO_OPEN_ON_LAUNCH,
+                LyricsOverlayService.DEFAULT_AUTO_OPEN_ON_LAUNCH
+            )
+        ) {
+            return
+        }
+        if (LyricsOverlayService.isRunning) {
+            autoStartedOnLaunch = true
+            return
+        }
+        if (!hasNotificationListenerAccess() || !hasOverlayPermission()) return
+        autoStartedOnLaunch = true
+        val autoHide = overlayPrefs.getBoolean(
+            LyricsOverlayService.PREF_AUTO_HIDE_ON_PAUSE,
+            LyricsOverlayService.DEFAULT_AUTO_HIDE_ON_PAUSE
+        )
+        startLyricsOverlay(forceShow = !autoHide)
     }
 
     private fun syncAllUiFromPrefs() {
@@ -601,13 +624,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startLyricsOverlay(forceShow: Boolean) {
-        ContextCompat.startForegroundService(
-            this,
-            Intent(this, LyricsOverlayService::class.java).apply {
-                action = LyricsOverlayService.ACTION_START
-                putExtra(LyricsOverlayService.EXTRA_FORCE_SHOW, forceShow)
-            }
-        )
+        runCatching {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, LyricsOverlayService::class.java).apply {
+                    action = LyricsOverlayService.ACTION_START
+                    putExtra(LyricsOverlayService.EXTRA_FORCE_SHOW, forceShow)
+                }
+            )
+        }
         btnOverlay.postDelayed({ updateOverlayUi() }, 220)
     }
 
@@ -1256,8 +1281,14 @@ class MainActivity : AppCompatActivity() {
     private fun formatOffset(value: Int): String = String.format(Locale.ROOT, "%+.1fs", value / 1000f)
 
     private fun updateBehaviorSwitchesUi() {
-        switchAutoOpen.isChecked = overlayPrefs.getBoolean(LyricsOverlayService.PREF_AUTO_OPEN_ON_LAUNCH, false)
-        switchAutoHidePause.isChecked = overlayPrefs.getBoolean(LyricsOverlayService.PREF_AUTO_HIDE_ON_PAUSE, false)
+        switchAutoOpen.isChecked = overlayPrefs.getBoolean(
+            LyricsOverlayService.PREF_AUTO_OPEN_ON_LAUNCH,
+            LyricsOverlayService.DEFAULT_AUTO_OPEN_ON_LAUNCH
+        )
+        switchAutoHidePause.isChecked = overlayPrefs.getBoolean(
+            LyricsOverlayService.PREF_AUTO_HIDE_ON_PAUSE,
+            LyricsOverlayService.DEFAULT_AUTO_HIDE_ON_PAUSE
+        )
     }
 
     private fun updateThemeModeUi() {
@@ -1293,7 +1324,7 @@ class MainActivity : AppCompatActivity() {
         val permissionsReady = listenerGranted && overlayGranted
         tvRuntimeBadge.text = when {
             visible -> "显示中"
-            autoHidden -> "暂停已隐藏"
+            autoHidden -> "监听中·已隐藏"
             running -> "已手动隐藏"
             permissionsReady -> "准备就绪"
             else -> "待授权"
@@ -1310,7 +1341,7 @@ class MainActivity : AppCompatActivity() {
 
         tvOverlayStatus.text = when {
             visible -> "悬浮窗显示中：系统回调实时同步，歌词进度在本机按帧推进"
-            autoHidden -> "服务运行中（播放已暂停，歌词已自动隐藏）；点击下方按钮可强制开启"
+            autoHidden -> "监听中（当前无播放或已暂停，悬浮窗已隐藏，有播放时自动显示）；点击下方按钮可强制显示"
             running -> "服务运行中（歌词已手动隐藏）；点击下方按钮或通知栏可重新显示"
             !listenerGranted && !overlayGranted -> "请前往“系统与说明”标签页授予“通知使用权”和“悬浮窗权限”"
             !listenerGranted -> "还需要通知使用权（可在“系统与说明”标签页授予）"
@@ -1374,5 +1405,5 @@ class MainActivity : AppCompatActivity() {
 
     private val currentVersionName: String
         get() = packageManager.getPackageInfo(packageName, 0).versionName
-            .orEmpty().substringBefore('-').ifBlank { "1.01" }
+            .orEmpty().substringBefore('-').ifBlank { "1.02" }
 }

@@ -18,6 +18,11 @@ assert.ok(!html.includes('id="volume-value"'), 'volume-value must be removed');
 assert.ok(!html.includes('id="supplement-chip"'), 'supplement-chip must be removed');
 assert.ok(!html.includes('chipsMarquee'), 'source row horizontal marquee must be removed');
 assert.ok(!html.includes('--bg-mode-factor'), 'low/medium/high mode factor must not change transparency');
+assert.ok(!html.includes('正在匹配歌词'), 'loading placeholder "正在匹配歌词…" must be removed');
+assert.ok(!html.includes('lowDrift'), 'low-load background animations must be removed for static rendering');
+assert.ok(!html.includes('ensureFluidRenderer'), 'WebGL fluid animation loop must be removed for static rendering');
+assert.ok(!html.includes('id="fluid"'), 'fluid canvas must be removed');
+assert.ok(html.includes('body.background-low #low-fluid') && html.includes('body.background-medium #low-fluid') && html.includes('body.background-high #low-fluid'), 'low/medium/high must all render static #low-fluid');
 assert.ok(html.includes('id="source-chip"'), 'source-chip must remain');
 assert.ok(html.includes('width:112px; min-width:112px; max-width:112px'), 'source-chip width must be fixed and equal');
 assert.ok(html.includes('text-overflow:clip'), 'source-chip must clip cleanly when window is narrow');
@@ -215,8 +220,9 @@ assert.equal(timing.shiftPx, -368);
 
 loopCtx.applyFallbackLoopMarquee(loopViewport, '.empty-scroll-text');
 assert.ok(loopClasses.has('marquee-loop'), 'overflowing fallback must activate marquee-loop');
-assert.equal(loopContent.children[1].textContent, loopCtx.FALLBACK_LOOP_SPACES);
-assert.ok(loopCtx.FALLBACK_LOOP_SPACES.length >= 4, 'separator must use multiple spaces');
+const fallbackSpaces = vm.runInContext('FALLBACK_LOOP_SPACES', loopCtx);
+assert.equal(loopContent.children[1].textContent, fallbackSpaces);
+assert.ok(fallbackSpaces.length >= 4, 'separator must use multiple spaces');
 assert.equal(recordedAnim.options.iterations, Infinity);
 assert.equal(recordedAnim.keyframes[0].transform, 'translate3d(0,0,0)');
 assert.equal(recordedAnim.keyframes[1].transform, 'translate3d(0,0,0)');
@@ -230,4 +236,67 @@ loopCtx.applyFallbackLoopMarquee(loopViewport, '.empty-scroll-text');
 assert.ok(!loopClasses.has('marquee-loop'), 'non-overflowing fallback must not loop');
 assert.equal(recordedAnim, null, 'non-overflowing fallback must not start animation');
 
-console.log('PASS: overlay features, no-lyrics fallback, default source, transparency scale, compact non-overflow fix, instrumental filter, fallback marquee');
+// 8. Test real candidateQuality + preferredCandidateIndex priority (QQ音乐 > 网易云音乐 > LRCLIB)
+const prioritySlice = html.slice(
+  html.indexOf('    function sourcePriority(source)'),
+  html.indexOf('    let manualSourceKey=')
+);
+const priorityCtx = {
+  parseLrc: (raw) => (raw ? [{ t: 1000, text: 'line' }] : []),
+  plainLyrics: (raw) => (raw ? [{ t: 0, text: 'line', plain: true }] : []),
+  completeWordLyrics: () => [],
+  attachTranslations: (lines) => lines,
+  translationMode: 'bilingual',
+  defaultLyricSource: 'auto',
+  playback: {
+    candidates: [
+      { source: 'LRCLIB', lyrics: '[00:01]a', matchScore: 100 },
+      { source: '网易云音乐', lyrics: '[00:01]a', matchScore: 100 },
+      { source: 'QQ音乐', lyrics: '[00:01]a', matchScore: 95 },
+    ],
+  },
+};
+vm.createContext(priorityCtx);
+vm.runInContext(prioritySlice, priorityCtx);
+assert.equal(priorityCtx.preferredCandidateIndex(), 2, 'auto mode must prioritize QQ音乐 over 网易云音乐 and LRCLIB');
+priorityCtx.playback.candidates = [
+  { source: 'LRCLIB', lyrics: '[00:01]a', matchScore: 100 },
+  { source: '网易云音乐', lyrics: '[00:01]a', matchScore: 95 },
+];
+assert.equal(priorityCtx.preferredCandidateIndex(), 1, 'auto mode must prioritize 网易云音乐 over LRCLIB');
+priorityCtx.defaultLyricSource = 'LRCLIB';
+assert.equal(priorityCtx.preferredCandidateIndex(), 0, 'explicit default source must still override');
+
+// 9. Test renderLyrics([], "", false) clears without showing "正在匹配歌词…" or premature fallback
+const renderSlice = html.slice(
+  html.indexOf('    function renderLyrics('),
+  html.indexOf('    let compactLineKey =')
+);
+let clearedCompact = false;
+const renderCtx = {
+  lyricsRelayoutEpoch: 0,
+  lyricsTrackingSuspended: false,
+  resetManualLyricsScroll: () => {},
+  cancelFallbackLoopAnimation: () => {},
+  fallbackTrackDisplay: () => 'Song - Artist',
+  clearCompactLyric: () => { clearedCompact = true; },
+  setCompactLyric: () => { throw new Error('must not render fallback compact lyric while silently loading'); },
+  updateEmptyLineMarquee: () => {},
+  requestAnimationFrame: (fn) => fn(),
+  playback: { lyrics: [], active: -1 },
+  ui: {
+    lyrics: {
+      classList: { add() {}, remove() {} },
+      querySelectorAll: () => [],
+      innerHTML: 'old',
+      style: { transform: '' },
+    },
+  },
+};
+vm.createContext(renderCtx);
+vm.runInContext(renderSlice, renderCtx);
+renderCtx.renderLyrics([], '', false);
+assert.equal(renderCtx.ui.lyrics.innerHTML, '', 'silent loading must clear lyrics container');
+assert.equal(clearedCompact, true, 'silent loading must clear compact lyric');
+
+console.log('PASS: overlay features, no-lyrics fallback, default source, transparency scale, compact non-overflow fix, instrumental filter, fallback marquee, source priority, static background');

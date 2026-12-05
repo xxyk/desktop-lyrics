@@ -238,9 +238,12 @@ class LyricsOverlayService : Service() {
         defaultLyricSource = normalizedDefaultSource(
             prefs.getString(PREF_DEFAULT_LYRIC_SOURCE, DEFAULT_SOURCE_AUTO)
         )
-        autoHideOnPause = prefs.getBoolean(PREF_AUTO_HIDE_ON_PAUSE, false)
-        isOverlayVisible = !autoHideOnPause
-        isAutoHiddenByPause = autoHideOnPause
+        autoHideOnPause = prefs.getBoolean(PREF_AUTO_HIDE_ON_PAUSE, DEFAULT_AUTO_HIDE_ON_PAUSE)
+        isPlaybackActive = false
+        visibilityOverride = VisibilityOverride.AUTO
+        val initialVisible = desiredOverlayVisibility()
+        isOverlayVisible = initialVisible
+        isAutoHiddenByPause = !initialVisible && autoHideOnPause
         syncActiveVisualPreferences(false)
         lyricOffsetMs = prefs.getInt(PREF_LYRIC_OFFSET_MS, 0)
             .coerceIn(LYRIC_OFFSET_MIN_MS, LYRIC_OFFSET_MAX_MS)
@@ -516,6 +519,13 @@ class LyricsOverlayService : Service() {
                 visibilityOverride = VisibilityOverride.AUTO
             }
         }
+
+        val initialVisible = desiredOverlayVisibility()
+        isOverlayVisible = initialVisible
+        isAutoHiddenByPause = !initialVisible &&
+            visibilityOverride == VisibilityOverride.AUTO &&
+            autoHideOnPause &&
+            !isPlaybackActive
 
         startAsForeground()
         if (overlayRoot == null) createOverlay()
@@ -823,7 +833,7 @@ class LyricsOverlayService : Service() {
 
         val statusText = when {
             visible -> "歌词显示中 · 本地实时同步"
-            autoHidden -> "播放已暂停 · 歌词自动隐藏"
+            autoHidden -> "监听中 · 无播放/暂停已隐藏"
             else -> "歌词已隐藏 · 点此快速显示"
         }
         val toggleLabel = if (visible) "隐藏歌词" else "显示歌词"
@@ -864,12 +874,14 @@ class LyricsOverlayService : Service() {
         manager.notify(NOTIFICATION_ID, buildNotification(isOverlayVisible, isAutoHiddenByPause))
     }
 
+    private fun desiredOverlayVisibility(): Boolean = when (visibilityOverride) {
+        VisibilityOverride.FORCE_SHOW -> true
+        VisibilityOverride.FORCE_HIDE -> false
+        VisibilityOverride.AUTO -> !autoHideOnPause || isPlaybackActive
+    }
+
     private fun evaluateOverlayVisibility() {
-        val desiredVisible = when (visibilityOverride) {
-            VisibilityOverride.FORCE_SHOW -> true
-            VisibilityOverride.FORCE_HIDE -> false
-            VisibilityOverride.AUTO -> !autoHideOnPause || isPlaybackActive
-        }
+        val desiredVisible = desiredOverlayVisibility()
         val autoHidden = !desiredVisible &&
             visibilityOverride == VisibilityOverride.AUTO &&
             autoHideOnPause &&
@@ -975,6 +987,11 @@ class LyricsOverlayService : Service() {
             migration.apply()
         }
 
+        val initialVisible = desiredOverlayVisibility()
+        val windowFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+            (if (initialVisible) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0)
         val params = WindowManager.LayoutParams(
             activeWindowSize.first,
             activeWindowSize.second,
@@ -984,10 +1001,7 @@ class LyricsOverlayService : Service() {
                 @Suppress("DEPRECATION")
                 WindowManager.LayoutParams.TYPE_PHONE
             },
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+            windowFlags,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -1024,6 +1038,7 @@ class LyricsOverlayService : Service() {
             clipChildren = false
             clipToPadding = false
             setBackgroundColor(Color.TRANSPARENT)
+            visibility = if (initialVisible) View.VISIBLE else View.GONE
         }
         overlayRoot = root
         root.setOnApplyWindowInsetsListener { _, insets ->
@@ -2604,8 +2619,10 @@ class LyricsOverlayService : Service() {
         const val PREF_LYRIC_OFFSET_ENTRY_PREFIX = "lyric_offset_entry_v2:"
         const val PREF_LYRIC_OFFSET_INDEX = "lyric_offset_index_v2"
         const val PREF_TRANSLATION_MODE = "translation_mode_v1"
-        const val PREF_AUTO_HIDE_ON_PAUSE = "auto_hide_on_pause_v1"
-        const val PREF_AUTO_OPEN_ON_LAUNCH = "auto_open_on_launch_v1"
+        const val PREF_AUTO_HIDE_ON_PAUSE = "auto_hide_on_pause_v2"
+        const val PREF_AUTO_OPEN_ON_LAUNCH = "auto_open_on_launch_v2"
+        const val DEFAULT_AUTO_HIDE_ON_PAUSE = true
+        const val DEFAULT_AUTO_OPEN_ON_LAUNCH = true
         const val PREF_DEFAULT_LYRIC_SOURCE = "default_lyric_source_v1"
         private const val PREF_EXPANDED_X = "expanded_x_v1"
         private const val PREF_EXPANDED_Y = "expanded_y_v1"
